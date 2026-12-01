@@ -22,6 +22,9 @@ private struct AllocationSlice: Identifiable {
 struct ContentView: View {
     @Query(sort: \Holding.name) private var holdings: [Holding]
     @State private var showingAddHolding = false
+    @State private var isRefreshingPrices = false
+    @State private var priceRefreshMessage = "Market prices have not been refreshed yet."
+    @State private var lastPriceRefresh: Date?
 
     private var totalValue: Double { holdings.reduce(0) { $0 + $1.marketValue } }
     private var totalCost: Double { holdings.reduce(0) { $0 + $1.costBasis } }
@@ -60,6 +63,9 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showingAddHolding) {
                 AddHoldingView()
+            }
+            .task {
+                await refreshMarketPrices()
             }
         }
     }
@@ -125,27 +131,86 @@ struct ContentView: View {
 
     private var dailyMovementCard: some View {
         HStack(spacing: 13) {
-            Image(systemName: "clock.arrow.circlepath")
+            Image(systemName: "arrow.triangle.2.circlepath")
                 .font(.title3)
                 .foregroundStyle(.secondary)
                 .frame(width: 42, height: 42)
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 13))
 
             VStack(alignment: .leading, spacing: 3) {
-                Text("Today's movement")
+                Text("Market prices")
                     .font(.subheadline.weight(.semibold))
-                Text("Daily price history will be available when market data is connected.")
+                Text(priceRefreshMessage)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let lastPriceRefresh {
+                    Text("Last checked: " + lastPriceRefresh.formatted(date: .omitted, time: .shortened))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
             }
-            Spacer(minLength: 0)
-            Text("—")
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            Button {
+                Task { await refreshMarketPrices() }
+            } label: {
+                if isRefreshingPrices {
+                    ProgressView()
+                        .frame(width: 34, height: 34)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.headline)
+                        .frame(width: 34, height: 34)
+                }
+            }
+            .buttonStyle(.bordered)
+            .disabled(isRefreshingPrices)
+            .accessibilityLabel("Refresh market prices")
         }
         .padding(15)
         .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    @MainActor
+    private func refreshMarketPrices() async {
+        guard !isRefreshingPrices else { return }
+        let eligibleHoldings = holdings.filter {
+            ["Stocks", "ETFs", "Index funds", "Crypto"].contains($0.assetType)
+        }
+        guard !eligibleHoldings.isEmpty else {
+            priceRefreshMessage = holdings.isEmpty
+                ? "Add a stock, ETF, index fund or crypto holding to fetch prices."
+                : "Cash and other assets keep their manually entered values."
+            return
+        }
+
+        isRefreshingPrices = true
+        defer { isRefreshingPrices = false }
+
+        let service = MarketPriceService()
+        var updated = 0
+        var failures: [String] = []
+
+        for holding in eligibleHoldings {
+            do {
+                let quote = try await service.priceInGBP(for: holding.symbol)
+                holding.currentPrice = quote.gbp
+                holding.currency = "GBP"
+                holding.updatedAt = .now
+                updated += 1
+            } catch {
+                failures.append(holding.symbol)
+            }
+        }
+
+        lastPriceRefresh = .now
+        if failures.isEmpty {
+            priceRefreshMessage = "Updated \(updated) holding\(updated == 1 ? "" : "s") in GBP."
+        } else if updated == 0 {
+            priceRefreshMessage = "No prices updated. Check ticker formats and internet access."
+        } else {
+            priceRefreshMessage = "Updated \(updated); couldn't fetch: \(failures.joined(separator: ", "))."
+        }
     }
 
     private var allocationSection: some View {
@@ -425,7 +490,7 @@ private struct AddHoldingView: View {
                     TextField("Current price (£)", text: $currentPrice).keyboardType(.decimalPad)
                 }
                 Section {
-                    Text("Prices are currently entered manually in GBP. Live market prices and currency conversion will be added in a later stage.")
+                    Text("For automatic quotes, enter Yahoo Finance symbols (for example VUAG.L, AAPL or ETH-GBP). Cash and other assets remain manual. Quotes are converted to GBP automatically.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
