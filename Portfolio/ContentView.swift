@@ -80,7 +80,7 @@ struct ContentView: View {
             HStack(spacing: 7) {
                 Image(systemName: totalProfitLoss >= 0 ? "arrow.up.right" : "arrow.down.right")
                 Text(totalProfitLoss, format: .currency(code: "GBP"))
-                Text("((totalReturn, specifier: "%.2f")%)")
+                Text(totalReturn.formatted(.number.precision(.fractionLength(2))) + "%")
             }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(totalProfitLoss >= 0 ? .green : .red)
