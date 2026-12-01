@@ -50,7 +50,11 @@ private struct AllocationSlice: Identifiable {
 }
 
 struct ContentView: View {
+    @Environment(\.modelContext) private var modelContext
     @Query(sort: \Holding.name) private var holdings: [Holding]
+    @Query(sort: \PortfolioSnapshot.capturedAt) private var snapshots: [PortfolioSnapshot]
+
+
     @State private var showingAddHolding = false
     @State private var isRefreshingPrices = false
     @State private var priceRefreshMessage = "Market prices have not been refreshed yet."
@@ -422,7 +426,7 @@ struct ContentView: View {
         guard !holdings.isEmpty else { return }
         let now = Date.now
         var descriptor = FetchDescriptor<PortfolioSnapshot>(
-            sortBy: [SortDescriptor(\\PortfolioSnapshot.capturedAt, order: .reverse)]
+            sortBy: [SortDescriptor(\PortfolioSnapshot.capturedAt, order: .reverse)]
         )
         descriptor.fetchLimit = 1
 
