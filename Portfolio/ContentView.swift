@@ -189,6 +189,7 @@ struct ContentView: View {
 
         let service = MarketPriceService()
         var updated = 0
+        var updatedVanguardFund = false
         var failures: [String] = []
 
         for holding in eligibleHoldings {
@@ -198,18 +199,22 @@ struct ContentView: View {
                 holding.currency = "GBP"
                 holding.updatedAt = .now
                 updated += 1
+                if quote.sourceName == "Vanguard daily NAV" {
+                    updatedVanguardFund = true
+                }
             } catch {
                 failures.append(holding.symbol)
             }
         }
 
         lastPriceRefresh = .now
+        let navNote = updatedVanguardFund ? " Vanguard Global All Cap is priced using its published daily NAV." : ""
         if failures.isEmpty {
-            priceRefreshMessage = "Updated \(updated) holding\(updated == 1 ? "" : "s") in GBP."
+            priceRefreshMessage = "Updated \(updated) holding\(updated == 1 ? "" : "s") in GBP." + navNote
         } else if updated == 0 {
             priceRefreshMessage = "No prices updated. Check ticker formats and internet access."
         } else {
-            priceRefreshMessage = "Updated \(updated); couldn't fetch: \(failures.joined(separator: ", "))."
+            priceRefreshMessage = "Updated \(updated); couldn't fetch: \(failures.joined(separator: ", "))." + navNote
         }
     }
 
@@ -490,7 +495,7 @@ private struct AddHoldingView: View {
                     TextField("Current price (£)", text: $currentPrice).keyboardType(.decimalPad)
                 }
                 Section {
-                    Text("For automatic quotes, enter Yahoo Finance symbols (for example VUAG.L, AAPL or ETH-GBP). Cash and other assets remain manual. Quotes are converted to GBP automatically.")
+                    Text("For automatic quotes, enter Yahoo Finance symbols (for example VUAG.L, AAPL or ETH-GBP. For Vanguard FTSE Global All Cap, use VAFTGAG or ISIN GB00BD3RZ582; its daily NAV is sourced from Vanguard. Cash and other assets remain manual. Quotes are converted to GBP automatically.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
