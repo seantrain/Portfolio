@@ -111,6 +111,7 @@ struct ContentView: View {
     @Query private var properties: [PropertyAsset]
     @Query(sort: \PortfolioSnapshot.capturedAt) private var snapshots: [PortfolioSnapshot]
     @State private var isRefreshing = false
+    @State private var selectedTab: PortfolioTab = .overview
     @AppStorage("portfolioAppearance") private var appearance = "system"
     @AppStorage("portfolioTabOrder") private var tabOrderStorage = PortfolioTab.defaultOrder.joined(separator: "|")
     @AppStorage("portfolioSnapshotSchemaVersion") private var snapshotSchemaVersion = 1
@@ -125,19 +126,52 @@ struct ContentView: View {
     private var totalValue: Double { investmentValue + cashValue + propertyEquity }
 
     var body: some View {
-        TabView {
-            ForEach(orderedTabs) { tab in tabContent(for: tab) }
-        }
-        .tint(.accentColor)
-        .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
-        .task {
-            resetSnapshotHistoryIfNeeded()
-            await refreshPrices()
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 900_000_000_000)
-                if !Task.isCancelled { await refreshPrices() }
+        tabContent(for: selectedTab)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 0) {
+                    Rectangle()
+                        .fill(Color(uiColor: .separator).opacity(0.35))
+                        .frame(height: 0.5)
+                    HStack(spacing: 0) {
+                        ForEach(orderedTabs) { tab in
+                            Button {
+                                selectedTab = tab
+                            } label: {
+                                VStack(spacing: 4) {
+                                    Image(systemName: tab.symbol)
+                                        .font(.system(size: 18, weight: selectedTab == tab ? .semibold : .regular))
+                                        .frame(height: 21)
+                                    Text(tab.rawValue)
+                                        .font(.system(size: 9, weight: selectedTab == tab ? .semibold : .medium))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.65)
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.secondary)
+                                .frame(maxWidth: .infinity)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(tab.rawValue)
+                            .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
+                }
+                .background(.regularMaterial)
             }
-        }
+            .tint(.accentColor)
+            .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
+            .task {
+                resetSnapshotHistoryIfNeeded()
+                await refreshPrices()
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 900_000_000_000)
+                    if !Task.isCancelled { await refreshPrices() }
+                }
+            }
     }
 
     @ViewBuilder
@@ -147,25 +181,19 @@ struct ContentView: View {
             OverviewTabView(holdings: holdings, cashAccounts: cashAccounts, properties: properties,
                             snapshots: snapshots, totalValue: totalValue, isRefreshing: isRefreshing,
                             refreshAction: { await refreshPrices() })
-                .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }
         case .stocks:
             HoldingSectionView(title: tab.rawValue, account: "Stocks GIA", holdings: holdings,
                                snapshots: snapshots, allowImport: true, accountType: "Stocks GIA")
-                .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }
         case .stocksISA:
             HoldingSectionView(title: tab.rawValue, account: "Stocks ISA", holdings: holdings,
                                snapshots: snapshots, allowImport: true, accountType: "Stocks ISA")
-                .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }
         case .cash:
             CashTabView(accounts: cashAccounts, snapshots: snapshots)
-                .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }
         case .crypto:
             HoldingSectionView(title: tab.rawValue, account: "Crypto", holdings: holdings,
                                snapshots: snapshots, allowImport: false, accountType: "Crypto")
-                .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }
         case .property:
             PropertyTabView(properties: properties, snapshots: snapshots)
-                .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }
         }
     }
 
