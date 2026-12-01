@@ -26,11 +26,18 @@ private enum PortfolioTab: String, CaseIterable {
 final class CashAccount {
     var name: String
     var balance: Double
+    var accountType: String = "Accessible savings"
+    var interestRate: Double?
+    var maturityDate: Date?
     var updatedAt: Date
 
-    init(name: String, balance: Double) {
+    init(name: String, balance: Double, accountType: String = "Accessible savings",
+         interestRate: Double? = nil, maturityDate: Date? = nil) {
         self.name = name
         self.balance = balance
+        self.accountType = accountType
+        self.interestRate = interestRate
+        self.maturityDate = maturityDate
         self.updatedAt = .now
     }
 }
@@ -38,18 +45,20 @@ final class CashAccount {
 @Model
 final class PropertyAsset {
     var name: String
+    var category: String = "Property"
     var currentValue: Double
     var mortgageBalance: Double
     var updatedAt: Date
 
-    init(name: String, currentValue: Double, mortgageBalance: Double) {
+    init(name: String, currentValue: Double, mortgageBalance: Double, category: String = "Property") {
         self.name = name
+        self.category = category
         self.currentValue = currentValue
         self.mortgageBalance = mortgageBalance
         self.updatedAt = .now
     }
 
-    var equity: Double { currentValue - mortgageBalance }
+    var equity: Double { category == "Property" ? currentValue - mortgageBalance : currentValue }
 }
 
 struct ContentView: View {
@@ -59,6 +68,7 @@ struct ContentView: View {
     @Query private var properties: [PropertyAsset]
     @Query(sort: \PortfolioSnapshot.capturedAt) private var snapshots: [PortfolioSnapshot]
     @State private var isRefreshing = false
+    @AppStorage("portfolioAppearance") private var appearance = "system"
 
     private var investmentValue: Double { holdings.reduce(0) { $0 + $1.marketValue } }
     private var cashValue: Double { cashAccounts.reduce(0) { $0 + $1.balance } }
@@ -69,7 +79,8 @@ struct ContentView: View {
         TabView {
             OverviewTabView(holdings: holdings, cashAccounts: cashAccounts,
                             properties: properties, snapshots: snapshots,
-                            totalValue: totalValue)
+                            totalValue: totalValue, isRefreshing: isRefreshing,
+                            refreshAction: { await refreshPrices() })
                 .tabItem { Label("Overview", systemImage: PortfolioTab.overview.symbol) }
 
             HoldingSectionView(title: "Stocks", account: "Stocks GIA", holdings: holdings,
@@ -84,13 +95,14 @@ struct ContentView: View {
                 .tabItem { Label("Cash", systemImage: PortfolioTab.cash.symbol) }
 
             HoldingSectionView(title: "Crypto", account: "Crypto", holdings: holdings,
-                               allowImport: false)
+                               allowImport: false, accountType: "Crypto")
                 .tabItem { Label("Crypto", systemImage: PortfolioTab.crypto.symbol) }
 
             PropertyTabView(properties: properties)
                 .tabItem { Label("Property", systemImage: PortfolioTab.property.symbol) }
         }
         .tint(.accentColor)
+        .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
         .task {
             await refreshPrices()
             while !Task.isCancelled {
@@ -151,6 +163,9 @@ private struct OverviewTabView: View {
     let properties: [PropertyAsset]
     let snapshots: [PortfolioSnapshot]
     let totalValue: Double
+    let isRefreshing: Bool
+    let refreshAction: () async -> Void
+    @State private var showingSettings = false
 
     private var stocks: Double {
         holdings.filter { $0.assetType != "Crypto" && $0.accountType != "Stocks ISA" }
@@ -189,7 +204,7 @@ private struct OverviewTabView: View {
                         breakdownRow("Stocks ISA", value: isa, total: totalValue, icon: "building.columns")
                         breakdownRow("Cash", value: cash, total: totalValue, icon: "banknote")
                         breakdownRow("Crypto", value: crypto, total: totalValue, icon: "bitcoinsign.circle")
-                        breakdownRow("Property equity", value: equity, total: totalValue, icon: "house")
+                        breakdownRow("Property & valuables", value: equity, total: totalValue, icon: "house")
                     }
                     .padding(17).background(Color(uiColor: .secondarySystemBackground),
                                             in: RoundedRectangle(cornerRadius: 20))
@@ -224,6 +239,19 @@ private struct OverviewTabView: View {
             }
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Overview")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showingSettings = true } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("Settings")
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    if isRefreshing { ProgressView().controlSize(.small) }
+                }
+            }
+            .refreshable { await refreshAction() }
+            .sheet(isPresented: $showingSettings) { SettingsView() }
         }
     }
 
@@ -243,6 +271,57 @@ private struct OverviewTabView: View {
                         .frame(width: proxy.size.width * (total > 0 ? max(0, min(1, value / total)) : 0))
                 }
             }.frame(height: 6)
+        }
+    }
+}
+
+private struct SettingsView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @Query private var snapshots: [PortfolioSnapshot]
+    @AppStorage("portfolioAppearance") private var appearance = "system"
+    @State private var showingDeleteConfirmation = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Appearance") {
+                    Picker("Theme", selection: $appearance) {
+                        Text("System").tag("system")
+                        Text("Light").tag("light")
+                        Text("Dark").tag("dark")
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Section("Portfolio history") {
+                    LabeledContent("Saved snapshots", value: snapshots.count.formatted())
+                    Button("Delete snapshot history", role: .destructive) {
+                        showingDeleteConfirmation = true
+                    }
+                    .disabled(snapshots.isEmpty)
+                }
+                Section {
+                    Text("Deleting snapshots only removes the portfolio history chart data. Holdings, transactions, cash accounts and assets are retained.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .confirmationDialog("Delete all snapshot history?", isPresented: $showingDeleteConfirmation,
+                                titleVisibility: .visible) {
+                Button("Delete snapshot history", role: .destructive) {
+                    for snapshot in snapshots { modelContext.delete(snapshot) }
+                    try? modelContext.save()
+                }
+                Button("Cancel", role: .cancel) { }
+            } message: {
+                Text("This permanently deletes all saved portfolio snapshots. Your holdings and transactions will not be affected.")
+            }
         }
     }
 }
@@ -488,8 +567,15 @@ private struct CashTabView: View {
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(account.name).font(.subheadline.weight(.semibold))
-                                    Text("Updated \(account.updatedAt.formatted(date: .abbreviated, time: .omitted))")
-                                        .font(.caption).foregroundStyle(.secondary)
+                                    Text(account.accountType).font(.caption).foregroundStyle(.secondary)
+                                    HStack(spacing: 8) {
+                                        if let rate = account.interestRate {
+                                            Text(String(format: "%.2f%% AER", rate))
+                                        }
+                                        if let maturity = account.maturityDate {
+                                            Text("Matures \(maturity.formatted(date: .abbreviated, time: .omitted))")
+                                        }
+                                    }.font(.caption2).foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 Text(account.balance, format: .currency(code: "GBP")).font(.subheadline.weight(.semibold))
@@ -512,7 +598,16 @@ private struct CashAccountDetailView: View {
     let account: CashAccount
     var body: some View {
         List {
-            Section("Balance") { LabeledContent("Current balance", value: account.balance.formatted(.currency(code: "GBP"))) }
+            Section("Account details") {
+                LabeledContent("Type", value: account.accountType)
+                LabeledContent("Current balance", value: account.balance.formatted(.currency(code: "GBP")))
+                if let rate = account.interestRate {
+                    LabeledContent("Interest rate", value: rate.formatted(.number.precision(.fractionLength(2))) + "%")
+                }
+                if let maturity = account.maturityDate {
+                    LabeledContent("Maturity date", value: maturity.formatted(date: .long, time: .omitted))
+                }
+            }
             Section {
                 Button("Edit account") { showingEdit = true }
                 Button("Delete account", role: .destructive) { modelContext.delete(account); dismiss() }
@@ -529,24 +624,47 @@ private struct CashAccountFormView: View {
     let account: CashAccount?
     @State private var name: String
     @State private var balance: String
+    @State private var accountType: String
+    @State private var interestRate: String
+    @State private var hasMaturityDate: Bool
+    @State private var maturityDate: Date
+    private let accountTypes = ["Accessible savings", "Fixed savings", "Regular savings", "Premium Bonds", "Current account"]
+
     init(account: CashAccount? = nil) {
         self.account = account
         _name = State(initialValue: account?.name ?? "")
         _balance = State(initialValue: account.map { String($0.balance) } ?? "")
+        _accountType = State(initialValue: account?.accountType ?? "Accessible savings")
+        _interestRate = State(initialValue: account?.interestRate.map { String($0) } ?? "")
+        _hasMaturityDate = State(initialValue: account?.maturityDate != nil)
+        _maturityDate = State(initialValue: account?.maturityDate ?? .now)
     }
     var body: some View {
         NavigationStack {
             Form {
                 Section("Cash account") {
                     TextField("Account name", text: $name)
+                    Picker("Account type", selection: $accountType) {
+                        ForEach(accountTypes, id: \.self) { Text($0).tag($0) }
+                    }
                     TextField("Balance (£)", text: $balance).keyboardType(.decimalPad)
+                    TextField("Interest rate (% AER)", text: $interestRate).keyboardType(.decimalPad)
+                        .onChange(of: accountType) { _, newValue in
+                            if newValue == "Premium Bonds" { interestRate = "" }
+                        }
+                    if accountType != "Premium Bonds" {
+                        Toggle("Has a maturity date", isOn: $hasMaturityDate)
+                        if hasMaturityDate {
+                            DatePicker("Maturity date", selection: $maturityDate, displayedComponents: .date)
+                        }
+                    }
                 }
             }
             .navigationTitle(account == nil ? "Add cash account" : "Edit cash account")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (Double(balance) ?? -1) < 0)
+                    Button("Save", action: save).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (Double(balance) ?? -1) < 0 || (!interestRate.isEmpty && (Double(interestRate) ?? -1) < 0))
                 }
             }
         }
@@ -556,9 +674,15 @@ private struct CashAccountFormView: View {
         if let account {
             account.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
             account.balance = amount
+            account.accountType = accountType
+            account.interestRate = accountType == "Premium Bonds" || interestRate.isEmpty ? nil : Double(interestRate)
+            account.maturityDate = hasMaturityDate && accountType != "Premium Bonds" ? maturityDate : nil
             account.updatedAt = .now
         } else {
-            modelContext.insert(CashAccount(name: name.trimmingCharacters(in: .whitespacesAndNewlines), balance: amount))
+            modelContext.insert(CashAccount(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                balance: amount, accountType: accountType,
+                interestRate: accountType == "Premium Bonds" || interestRate.isEmpty ? nil : Double(interestRate),
+                maturityDate: hasMaturityDate && accountType != "Premium Bonds" ? maturityDate : nil))
         }
         dismiss()
     }
@@ -569,7 +693,7 @@ private struct PropertyTabView: View {
     let properties: [PropertyAsset]
     @State private var showingAdd = false
     private var totalValue: Double { properties.reduce(0) { $0 + $1.currentValue } }
-    private var totalDebt: Double { properties.reduce(0) { $0 + $1.mortgageBalance } }
+    private var totalDebt: Double { properties.filter { $0.category == "Property" }.reduce(0) { $0 + $1.mortgageBalance } }
     private var totalEquity: Double { properties.reduce(0) { $0 + $1.equity } }
 
     var body: some View {
@@ -579,7 +703,7 @@ private struct PropertyTabView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(totalEquity, format: .currency(code: "GBP"))
                             .font(.system(size: 30, weight: .bold, design: .rounded))
-                        Text("Net property equity").font(.caption).foregroundStyle(.secondary)
+                        Text("Net property and valuables value").font(.caption).foregroundStyle(.secondary)
                         HStack {
                             Text("Property value: \(totalValue, format: .currency(code: "GBP"))")
                             Spacer()
@@ -587,10 +711,10 @@ private struct PropertyTabView: View {
                         }.font(.caption).foregroundStyle(.secondary)
                     }.padding(.vertical, 6)
                 }
-                Section("Properties") {
+                Section("Assets") {
                     if properties.isEmpty {
-                        ContentUnavailableView("No properties", systemImage: "house",
-                            description: Text("Add a property and its outstanding mortgage. Only net equity contributes to the overview."))
+                        ContentUnavailableView("No assets", systemImage: "house",
+                            description: Text("Add property, vehicles, jewellery and other valuables here."))
                     }
                     ForEach(properties) { property in
                         NavigationLink {
@@ -602,7 +726,9 @@ private struct PropertyTabView: View {
                                     Spacer()
                                     Text(property.equity, format: .currency(code: "GBP")).font(.subheadline.weight(.semibold))
                                 }
-                                Text("Value \(property.currentValue, format: .currency(code: "GBP")) · Mortgage \(property.mortgageBalance, format: .currency(code: "GBP"))")
+                                Text(property.category == "Property"
+                                     ? "Property · Value \(property.currentValue, format: .currency(code: "GBP")) · Debt \(property.mortgageBalance, format: .currency(code: "GBP"))"
+                                     : "\(property.category) · Asset value")
                                     .font(.caption).foregroundStyle(.secondary)
                             }.padding(.vertical, 4)
                         }
@@ -624,9 +750,12 @@ private struct PropertyDetailView: View {
     var body: some View {
         List {
             Section("Valuation") {
-                LabeledContent("Current property value", value: property.currentValue.formatted(.currency(code: "GBP")))
-                LabeledContent("Outstanding mortgage", value: property.mortgageBalance.formatted(.currency(code: "GBP")))
-                LabeledContent("Net equity", value: property.equity.formatted(.currency(code: "GBP")))
+                LabeledContent("Category", value: property.category)
+                LabeledContent("Current value", value: property.currentValue.formatted(.currency(code: "GBP")))
+                if property.category == "Property" {
+                    LabeledContent("Outstanding mortgage", value: property.mortgageBalance.formatted(.currency(code: "GBP")))
+                    LabeledContent("Net equity", value: property.equity.formatted(.currency(code: "GBP")))
+                }
             }
             Section {
                 Button("Edit property") { showingEdit = true }
@@ -643,26 +772,37 @@ private struct PropertyFormView: View {
     @Environment(\.dismiss) private var dismiss
     let property: PropertyAsset?
     @State private var name: String
+    @State private var category: String
     @State private var value: String
     @State private var mortgage: String
+    private let categories = ["Property", "Vehicle", "Jewellery", "Other"]
     init(property: PropertyAsset? = nil) {
         self.property = property
         _name = State(initialValue: property?.name ?? "")
+        _category = State(initialValue: property?.category ?? "Property")
         _value = State(initialValue: property.map { String($0.currentValue) } ?? "")
         _mortgage = State(initialValue: property.map { String($0.mortgageBalance) } ?? "0")
     }
     var body: some View {
         NavigationStack {
             Form {
-                Section("Property") {
-                    TextField("Property name", text: $name)
-                    TextField("Current market value (£)", text: $value).keyboardType(.decimalPad)
-                    TextField("Outstanding mortgage / debt (£)", text: $mortgage).keyboardType(.decimalPad)
+                Section("Asset") {
+                    TextField("Name", text: $name)
+                    Picker("Category", selection: $category) {
+                        ForEach(categories, id: \.self) { Text($0).tag($0) }
+                    }
+                    TextField("Current value (£)", text: $value).keyboardType(.decimalPad)
+                    if category == "Property" {
+                        TextField("Outstanding mortgage / debt (£)", text: $mortgage).keyboardType(.decimalPad)
+                    }
                 }
-                Section {
-                    let equity = (Double(value) ?? 0) - (Double(mortgage) ?? 0)
-                    LabeledContent("Net equity", value: equity.formatted(.currency(code: "GBP")))
-                    Text("Only net equity is included in the overall portfolio value.")
+                Section("Portfolio contribution") {
+                    let contribution = (Double(value) ?? 0) - (category == "Property" ? (Double(mortgage) ?? 0) : 0)
+                    LabeledContent(category == "Property" ? "Net equity" : "Asset value",
+                                   value: contribution.formatted(.currency(code: "GBP")))
+                    Text(category == "Property"
+                         ? "Only net property equity is included in the overall portfolio value."
+                         : "Vehicles, jewellery and other valuables contribute their full current value.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -672,7 +812,7 @@ private struct PropertyFormView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty ||
-                                  (Double(value) ?? -1) < 0 || (Double(mortgage) ?? -1) < 0)
+                                  (Double(value) ?? -1) < 0 || (category == "Property" && (Double(mortgage) ?? -1) < 0))
                 }
             }
         }
@@ -681,12 +821,15 @@ private struct PropertyFormView: View {
         guard let marketValue = Double(value), let debt = Double(mortgage) else { return }
         if let property {
             property.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            property.category = category
             property.currentValue = marketValue
-            property.mortgageBalance = debt
+            property.mortgageBalance = category == "Property" ? debt : 0
             property.updatedAt = .now
         } else {
             modelContext.insert(PropertyAsset(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                                              currentValue: marketValue, mortgageBalance: debt))
+                                              currentValue: marketValue,
+                                              mortgageBalance: category == "Property" ? debt : 0,
+                                              category: category))
         }
         dismiss()
     }
