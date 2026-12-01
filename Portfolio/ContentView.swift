@@ -162,7 +162,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var isRefreshing = false
     @State private var selectedTab: PortfolioTab = .overview
-    @State private var isLocked = false
+    @State private var isLocked = UserDefaults.standard.bool(forKey: "portfolioAppLockEnabled")
     @AppStorage("portfolioAppLockEnabled") private var appLockEnabled = false
     @AppStorage("portfolioAppearance") private var appearance = "system"
     @AppStorage("portfolioTabOrder") private var tabOrderStorage = PortfolioTab.defaultOrder.joined(separator: "|")
