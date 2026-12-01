@@ -353,7 +353,7 @@ private struct HoldingDetailView: View {
             }
             Section("Performance") {
                 LabeledContent("Profit / loss", value: holding.profitLoss.formatted(.currency(code: "GBP")))
-                LabeledContent("Return", value: holding.profitLossPercentage.formatted(.percent.precision(.fractionLength(2))))
+                LabeledContent("Return", value: holding.profitLossPercentage.formatted(.number.precision(.fractionLength(2))) + "%")
                 LabeledContent("Last price entry", value: holding.updatedAt.formatted(date: .abbreviated, time: .shortened))
             }
             Section {
