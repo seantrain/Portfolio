@@ -411,7 +411,7 @@ private struct HoldingDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showingEditHolding = false
     @State private var showingAddTransaction = false
-    @Query(sort: \\PortfolioTransaction.date, order: .reverse) private var allTransactions: [PortfolioTransaction]
+    @Query(sort: \PortfolioTransaction.date, order: .reverse) private var allTransactions: [PortfolioTransaction]
     let holding: Holding
 
     private var holdingTransactions: [PortfolioTransaction] {
@@ -502,15 +502,15 @@ private struct HoldingDetailView: View {
 
     private func transactionSummary(_ transaction: PortfolioTransaction) -> String {
         if transaction.type == "Buy" || transaction.type == "Sell" {
-            return "\\(transaction.units.formatted()) units @ \\(transaction.unitPrice.formatted(.currency(code: "GBP")))"
+            return "\(transaction.units.formatted()) units @ \(transaction.unitPrice.formatted(.currency(code: "GBP")))"
         }
         return transaction.type == "Dividend" ? "Dividend received" : "Fee recorded"
     }
 }
 
 private struct AddPortfolioTransactionView: View {
-    @Environment(\\.modelContext) private var modelContext
-    @Environment(\\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
     let holding: Holding
 
     private let types = ["Buy", "Sell", "Dividend", "Fee"]
@@ -538,7 +538,7 @@ private struct AddPortfolioTransactionView: View {
             Form {
                 Section("Transaction") {
                     Picker("Type", selection: $type) {
-                        ForEach(types, id: \\.self) { Text($0).tag($0) }
+                        ForEach(types, id: \.self) { Text($0).tag($0) }
                     }
                     DatePicker("Date", selection: $date, displayedComponents: .date)
                 }
@@ -548,7 +548,7 @@ private struct AddPortfolioTransactionView: View {
                         TextField("Price per unit (£)", text: $unitPrice).keyboardType(.decimalPad)
                         TextField("Trading fee (£)", text: $fee).keyboardType(.decimalPad)
                         if type == "Sell" {
-                            Text("Estimated realised P/L: \\(estimatedRealisedProfitLoss.formatted(.currency(code: "GBP")))")
+                            Text("Estimated realised P/L: \(estimatedRealisedProfitLoss.formatted(.currency(code: "GBP")))")
                                 .font(.footnote)
                                 .foregroundStyle(estimatedRealisedProfitLoss >= 0 ? .green : .red)
                         }
