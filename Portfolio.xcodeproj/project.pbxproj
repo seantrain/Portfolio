@@ -11,9 +11,10 @@
                 A10000000000000000000021 /* Sources */,
                 A10000000000000000000022 /* Frameworks */,
                 A10000000000000000000023 /* Resources */,
+                A20000000000000000000021 /* Embed App Extensions */,
             );
             buildRules = ();
-            dependencies = ();
+            dependencies = (A20000000000000000000055 /* Widget target dependency */,);
             name = Portfolio;
             productName = Portfolio;
             productReference = A10000000000000000000031 /* Portfolio.app */;
@@ -24,7 +25,10 @@
             attributes = {
                 BuildIndependentTargetsInParallel = 1;
                 LastUpgradeCheck = 2700;
-                TargetAttributes = { A10000000000000000000001 = { CreatedOnToolsVersion = 27.0; }; };
+                TargetAttributes = {
+                    A10000000000000000000001 = { CreatedOnToolsVersion = 27.0; };
+                    A20000000000000000000001 = { CreatedOnToolsVersion = 27.0; };
+                };
             };
             buildConfigurationList = A10000000000000000000012;
             compatibilityVersion = "Xcode 15.0";
@@ -35,18 +39,18 @@
             productRefGroup = A10000000000000000000042;
             projectDirPath = "";
             projectRoot = "";
-            targets = (A10000000000000000000001 /* Portfolio */,);
+            targets = (A10000000000000000000001 /* Portfolio */, A20000000000000000000001 /* PortfolioWidgetExtension */,);
         };
         A10000000000000000000031 /* Portfolio.app */ = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Portfolio.app; sourceTree = BUILT_PRODUCTS_DIR; };
         A10000000000000000000041 /* Main group */ = {
             isa = PBXGroup;
-            children = (A10000000000000000000043 /* Portfolio */, A10000000000000000000042 /* Products */,);
+            children = (A10000000000000000000043 /* Portfolio */, A20000000000000000000062 /* PortfolioWidget */, A10000000000000000000042 /* Products */,);
             sourceTree = "<group>";
         };
-        A10000000000000000000042 /* Products */ = { isa = PBXGroup; children = (A10000000000000000000031 /* Portfolio.app */,); name = Products; sourceTree = "<group>"; };
+        A10000000000000000000042 /* Products */ = { isa = PBXGroup; children = (A10000000000000000000031 /* Portfolio.app */, A20000000000000000000032 /* PortfolioWidgetExtension.appex */,); name = Products; sourceTree = "<group>"; };
         A10000000000000000000043 /* Portfolio */ = {
             isa = PBXGroup;
-            children = (A10000000000000000000051 /* PortfolioApp.swift */, A10000000000000000000052 /* Holding.swift */, A10000000000000000000053 /* ContentView.swift */, A10000000000000000000054 /* MarketPriceService.swift */, A10000000000000000000055 /* PortfolioTransaction.swift */, A10000000000000000000056 /* PortfolioSnapshot.swift */, A10000000000000000000057 /* Trading212ImportView.swift */,);
+            children = (A10000000000000000000051 /* PortfolioApp.swift */, A10000000000000000000052 /* Holding.swift */, A10000000000000000000053 /* ContentView.swift */, A10000000000000000000054 /* MarketPriceService.swift */, A10000000000000000000055 /* PortfolioTransaction.swift */, A10000000000000000000056 /* PortfolioSnapshot.swift */, A10000000000000000000057 /* Trading212ImportView.swift */, A20000000000000000000061 /* PortfolioWidgetData.swift */,);
             path = Portfolio;
             sourceTree = "<group>";
         };
@@ -57,6 +61,15 @@
         A10000000000000000000055 /* PortfolioTransaction.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioTransaction.swift; sourceTree = "<group>"; };
         A10000000000000000000056 /* PortfolioSnapshot.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioSnapshot.swift; sourceTree = "<group>"; };
         A10000000000000000000057 /* Trading212ImportView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Trading212ImportView.swift; sourceTree = "<group>"; };
+        A20000000000000000000061 /* PortfolioWidgetData.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioWidgetData.swift; sourceTree = "<group>"; };
+        A20000000000000000000062 /* PortfolioWidget */ = { isa = PBXGroup; children = (A20000000000000000000063 /* PortfolioWidget.swift */, A20000000000000000000064 /* Info.plist */,); path = PortfolioWidget; sourceTree = "<group>"; };
+        A20000000000000000000063 /* PortfolioWidget.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioWidget.swift; sourceTree = "<group>"; };
+        A20000000000000000000064 /* Info.plist */ = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+        A20000000000000000000067 /* PortfolioWidgetData.swift in Sources */ = { isa = PBXBuildFile; fileRef = A20000000000000000000061; };
+        A20000000000000000000068 /* PortfolioWidget.swift in Sources */ = { isa = PBXBuildFile; fileRef = A20000000000000000000063; };
+        A20000000000000000000069 /* PortfolioWidgetData.swift in Widget Sources */ = { isa = PBXBuildFile; fileRef = A20000000000000000000061; };
+        A20000000000000000000070 /* PortfolioWidgetExtension.appex in Embed App Extensions */ = { isa = PBXBuildFile; fileRef = A20000000000000000000032; settings = { ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy,); }; };
+        A20000000000000000000032 /* PortfolioWidgetExtension.appex */ = { isa = PBXFileReference; explicitFileType = wrapper.app-extension; includeInIndex = 0; path = PortfolioWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
         A10000000000000000000061 /* PortfolioApp.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000051; };
         A10000000000000000000062 /* Holding.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000052; };
         A10000000000000000000063 /* ContentView.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000053; };
@@ -64,12 +77,61 @@
         A10000000000000000000065 /* PortfolioTransaction.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000055; };
         A10000000000000000000066 /* PortfolioSnapshot.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000056; };
         A10000000000000000000067 /* Trading212ImportView.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000057; };
-        A10000000000000000000021 /* Sources */ = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000061, A10000000000000000000062, A10000000000000000000063, A10000000000000000000064, A10000000000000000000065, A10000000000000000000066, A10000000000000000000067,); runOnlyForDeploymentPostprocessing = 0; };
+        A20000000000000000000021 /* Embed App Extensions */ = { isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (A20000000000000000000070 /* PortfolioWidgetExtension.appex in Embed App Extensions */,); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+        A20000000000000000000022 /* Widget Sources */ = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A20000000000000000000068 /* PortfolioWidget.swift in Sources */, A20000000000000000000069 /* PortfolioWidgetData.swift in Widget Sources */,); runOnlyForDeploymentPostprocessing = 0; };
+        A20000000000000000000023 /* Widget Frameworks */ = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        A20000000000000000000024 /* Widget Resources */ = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        A10000000000000000000021 /* Sources */ = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000061, A10000000000000000000062, A10000000000000000000063, A10000000000000000000064, A10000000000000000000065, A10000000000000000000066, A10000000000000000000067, A20000000000000000000067 /* PortfolioWidgetData.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
         A10000000000000000000022 /* Frameworks */ = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
         A10000000000000000000023 /* Resources */ = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        A20000000000000000000001 /* PortfolioWidgetExtension */ = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = A20000000000000000000041;
+            buildPhases = (A20000000000000000000022 /* Widget Sources */, A20000000000000000000023 /* Widget Frameworks */, A20000000000000000000024 /* Widget Resources */,);
+            buildRules = ();
+            dependencies = ();
+            name = PortfolioWidgetExtension;
+            productName = PortfolioWidgetExtension;
+            productReference = A20000000000000000000032 /* PortfolioWidgetExtension.appex */;
+            productType = "com.apple.product-type.app-extension";
+        };
+        A20000000000000000000041 /* Widget configuration list */ = { isa = XCConfigurationList; buildConfigurations = (A20000000000000000000052, A20000000000000000000053,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        A20000000000000000000051 /* Widget dependency proxy */ = { isa = PBXContainerItemProxy; containerPortal = A10000000000000000000002 /* Project object */; proxyType = 1; remoteGlobalIDString = A20000000000000000000001; remoteInfo = PortfolioWidgetExtension; };
+        A20000000000000000000052 /* Widget Debug */ = { isa = XCBuildConfiguration; buildSettings = {
+            APPLICATION_EXTENSION_API_ONLY = YES;
+            CODE_SIGN_ENTITLEMENTS = PortfolioWidget/PortfolioWidget.entitlements;
+            CODE_SIGN_STYLE = Automatic;
+            GENERATE_INFOPLIST_FILE = NO;
+            INFOPLIST_FILE = PortfolioWidget/Info.plist;
+            IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+            PRODUCT_BUNDLE_IDENTIFIER = com.seantrain.Portfolio.Widget;
+            PRODUCT_NAME = "$(TARGET_NAME)";
+            SDKROOT = iphoneos;
+            SKIP_INSTALL = YES;
+            SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+            SWIFT_VERSION = 5.0;
+            TARGETED_DEVICE_FAMILY = "1";
+        }; name = Debug; };
+        A20000000000000000000053 /* Widget Release */ = { isa = XCBuildConfiguration; buildSettings = {
+            APPLICATION_EXTENSION_API_ONLY = YES;
+            CODE_SIGN_ENTITLEMENTS = PortfolioWidget/PortfolioWidget.entitlements;
+            CODE_SIGN_STYLE = Automatic;
+            GENERATE_INFOPLIST_FILE = NO;
+            INFOPLIST_FILE = PortfolioWidget/Info.plist;
+            IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+            PRODUCT_BUNDLE_IDENTIFIER = com.seantrain.Portfolio.Widget;
+            PRODUCT_NAME = "$(TARGET_NAME)";
+            SDKROOT = iphoneos;
+            SKIP_INSTALL = YES;
+            SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+            SWIFT_VERSION = 5.0;
+            TARGETED_DEVICE_FAMILY = "1";
+        }; name = Release; };
+        A20000000000000000000055 /* Widget target dependency */ = { isa = PBXTargetDependency; target = A20000000000000000000001 /* PortfolioWidgetExtension */; targetProxy = A20000000000000000000051 /* Widget dependency proxy */; };
         A10000000000000000000071 /* Project Debug */ = { isa = XCBuildConfiguration; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; name = Debug; };
         A10000000000000000000072 /* Project Release */ = { isa = XCBuildConfiguration; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; name = Release; };
         A10000000000000000000073 /* Target Debug */ = { isa = XCBuildConfiguration; buildSettings = {
+            CODE_SIGN_ENTITLEMENTS = Portfolio/Portfolio.entitlements;
             CODE_SIGN_STYLE = Automatic;
             CURRENT_PROJECT_VERSION = 1;
             GENERATE_INFOPLIST_FILE = YES;
@@ -86,7 +148,8 @@
             SWIFT_VERSION = 5.0;
             TARGETED_DEVICE_FAMILY = "1";
         }; name = Debug; };
-        A10000000000000000000074 /* Target Release */ = { isa = XCBuildConfiguration; buildSettings = {
+        A10000000000000000000000074 /* Target Release */ = { isa = XCBuildConfiguration; buildSettings = {
+            CODE_SIGN_ENTITLEMENTS = Portfolio/Portfolio.entitlements;
             CODE_SIGN_STYLE = Automatic;
             CURRENT_PROJECT_VERSION = 1;
             GENERATE_INFOPLIST_FILE = YES;

@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import Charts
+import WidgetKit
 
 private enum PortfolioTab: String, CaseIterable {
     case overview = "Overview"
@@ -154,6 +155,17 @@ struct ContentView: View {
                                                   totalCostBasis: holdings.reduce(0) { $0 + $1.costBasis }))
         }
         try? modelContext.save()
+
+        let history = (try? modelContext.fetch(FetchDescriptor<PortfolioSnapshot>(
+            sortBy: [SortDescriptor(\\PortfolioSnapshot.capturedAt)]
+        ))) ?? []
+        let baselineDate = now.addingTimeInterval(-23 * 60 * 60)
+        let baseline = history.last { $0.capturedAt <= baselineDate }
+        let dailyChange = baseline.map { total - $0.totalValue }
+        let dailyPercent = baseline.flatMap { $0.totalValue > 0 ? ((total - $0.totalValue) / $0.totalValue) * 100 : nil }
+        PortfolioWidgetDataStore.save(totalValue: total, dailyChange: dailyChange,
+                                       dailyChangePercent: dailyPercent, updatedAt: now)
+        WidgetCenter.shared.reloadAllTimelines()
     }
 }
 

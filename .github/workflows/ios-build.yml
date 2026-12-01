@@ -49,6 +49,7 @@ jobs:
         run: |
           mkdir -p build/ipa/Payload
           cp -R build/DeviceDerivedData/Build/Products/Release-iphoneos/Portfolio.app build/ipa/Payload/
+          test -d build/ipa/Payload/Portfolio.app/PlugIns/PortfolioWidgetExtension.appex
           cd build/ipa
           zip -qry ../../Portfolio-unsigned.ipa Payload
 
