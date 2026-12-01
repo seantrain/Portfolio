@@ -211,7 +211,7 @@ struct ContentView: View {
         let total = stocks + isa + cash + crypto + property
         guard total > 0 else { return }
         let now = Date.now
-        var descriptor = FetchDescriptor<PortfolioSnapshot>(sortBy: [SortDescriptor(\\PortfolioSnapshot.capturedAt, order: .reverse)])
+        var descriptor = FetchDescriptor<PortfolioSnapshot>(sortBy: [SortDescriptor(\PortfolioSnapshot.capturedAt, order: .reverse)])
         descriptor.fetchLimit = 1
         if let latest = try? modelContext.fetch(descriptor).first,
            now.timeIntervalSince(latest.capturedAt) < 15 * 60 {
@@ -231,7 +231,7 @@ struct ContentView: View {
         }
         try? modelContext.save()
         let history = (try? modelContext.fetch(FetchDescriptor<PortfolioSnapshot>(
-            sortBy: [SortDescriptor(\\PortfolioSnapshot.capturedAt)]
+            sortBy: [SortDescriptor(\PortfolioSnapshot.capturedAt)]
         ))) ?? []
         let baselineDate = now.addingTimeInterval(-23 * 60 * 60)
         let baseline = history.last { $0.capturedAt <= baselineDate }
