@@ -2,545 +2,344 @@ import SwiftUI
 import SwiftData
 import Charts
 
-private enum PerformanceRange: String, CaseIterable, Identifiable {
-    case oneDay = "1D"
-    case oneWeek = "1W"
-    case oneMonth = "1M"
-    case threeMonths = "3M"
-    case sixMonths = "6M"
-    case yearToDate = "YTD"
-    case oneYear = "1Y"
-    case allTime = "All"
+private enum PortfolioTab: String, CaseIterable {
+    case overview = "Overview"
+    case stocks = "Stocks"
+    case stocksISA = "Stocks ISA"
+    case cash = "Cash"
+    case crypto = "Crypto"
+    case property = "Property"
 
-    var id: String { rawValue }
-
-    func startDate(from now: Date = .now, calendar: Calendar = .current) -> Date? {
+    var symbol: String {
         switch self {
-        case .oneDay: return calendar.date(byAdding: .day, value: -1, to: now)
-        case .oneWeek: return calendar.date(byAdding: .day, value: -7, to: now)
-        case .oneMonth: return calendar.date(byAdding: .month, value: -1, to: now)
-        case .threeMonths: return calendar.date(byAdding: .month, value: -3, to: now)
-        case .sixMonths: return calendar.date(byAdding: .month, value: -6, to: now)
-        case .yearToDate:
-            let components = calendar.dateComponents([.year], from: now)
-            return calendar.date(from: DateComponents(year: components.year, month: 1, day: 1))
-        case .oneYear: return calendar.date(byAdding: .year, value: -1, to: now)
-        case .allTime: return nil
+        case .overview: return "chart.pie.fill"
+        case .stocks: return "chart.line.uptrend.xyaxis"
+        case .stocksISA: return "building.columns"
+        case .cash: return "banknote"
+        case .crypto: return "bitcoinsign.circle"
+        case .property: return "house"
         }
     }
 }
 
-private enum AssetCategory: String, CaseIterable, Identifiable {
-    case stocks = "Stocks"
-    case etfs = "ETFs"
-    case indexFunds = "Index funds"
-    case crypto = "Crypto"
-    case cash = "Cash"
-    case other = "Other"
+@Model
+final class CashAccount {
+    var name: String
+    var balance: Double
+    var updatedAt: Date
 
-    var id: String { rawValue }
+    init(name: String, balance: Double) {
+        self.name = name
+        self.balance = balance
+        self.updatedAt = .now
+    }
 }
 
-private struct AllocationSlice: Identifiable {
-    let category: String
-    let value: Double
-    var id: String { category }
+@Model
+final class PropertyAsset {
+    var name: String
+    var currentValue: Double
+    var mortgageBalance: Double
+    var updatedAt: Date
+
+    init(name: String, currentValue: Double, mortgageBalance: Double) {
+        self.name = name
+        self.currentValue = currentValue
+        self.mortgageBalance = mortgageBalance
+        self.updatedAt = .now
+    }
+
+    var equity: Double { currentValue - mortgageBalance }
 }
 
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
-    @Query(sort: \Holding.name) private var holdings: [Holding]
+    @Query private var holdings: [Holding]
+    @Query private var cashAccounts: [CashAccount]
+    @Query private var properties: [PropertyAsset]
     @Query(sort: \PortfolioSnapshot.capturedAt) private var snapshots: [PortfolioSnapshot]
+    @State private var isRefreshing = false
 
-
-    @State private var showingAddHolding = false
-    @State private var showingTrading212Import = false
-    @State private var isRefreshingPrices = false
-    @State private var selectedPerformanceRange: PerformanceRange = .oneDay
-    @State private var showingDeleteSnapshotsConfirmation = false
-
-    private var visibleSnapshots: [PortfolioSnapshot] {
-        guard let cutoff = selectedPerformanceRange.startDate() else { return snapshots }
-        return snapshots.filter { $0.capturedAt >= cutoff }
-    }
-
-    private var totalValue: Double { holdings.reduce(0) { $0 + $1.marketValue } }
-    private var totalCost: Double { holdings.reduce(0) { $0 + $1.costBasis } }
-    private var totalProfitLoss: Double { totalValue - totalCost }
-    private var totalReturn: Double { totalCost == 0 ? 0 : totalProfitLoss / totalCost * 100 }
-    private var allocation: [AllocationSlice] {
-        Dictionary(grouping: holdings, by: \.assetType)
-            .map { AllocationSlice(category: $0.key, value: $0.value.reduce(0) { $0 + $1.marketValue }) }
-            .sorted { $0.value > $1.value }
-    }
+    private var investmentValue: Double { holdings.reduce(0) { $0 + $1.marketValue } }
+    private var cashValue: Double { cashAccounts.reduce(0) { $0 + $1.balance } }
+    private var propertyEquity: Double { properties.reduce(0) { $0 + $1.equity } }
+    private var totalValue: Double { investmentValue + cashValue + propertyEquity }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    portfolioSummary
-                    allocationSection
-                    performanceSection
-                    holdingsSection
-                }
-                .padding(.horizontal, 18)
-                .padding(.top, 12)
-                .padding(.bottom, 32)
-            }
-            .refreshable {
-                await refreshMarketPrices()
-            }
-            .background(Color(uiColor: .systemBackground))
-            .navigationTitle("Portfolio")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { showingTrading212Import = true } label: {
-                        Image(systemName: "arrow.down.doc")
-                            .font(.headline)
-                    }
-                    .accessibilityLabel("Import from Trading 212")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingAddHolding = true } label: {
-                        Image(systemName: "plus")
-                            .font(.headline)
-                    }
-                    .accessibilityLabel("Add holding")
-                }
-            }
-            .sheet(isPresented: $showingAddHolding) {
-                AddHoldingView()
-            }
-            .sheet(isPresented: $showingTrading212Import) {
-                Trading212ImportView()
-            }
-            .task {
-                await refreshMarketPrices()
-                while !Task.isCancelled {
-                    try? await Task.sleep(nanoseconds: 900_000_000_000)
-                    if !Task.isCancelled {
-                        await refreshMarketPrices()
-                    }
-                }
-            }
+        TabView {
+            OverviewTabView(holdings: holdings, cashAccounts: cashAccounts,
+                            properties: properties, snapshots: snapshots,
+                            totalValue: totalValue)
+                .tabItem { Label("Overview", systemImage: PortfolioTab.overview.symbol) }
+
+            HoldingSectionView(title: "Stocks", account: "Stocks GIA", holdings: holdings,
+                               allowImport: true)
+                .tabItem { Label("Stocks", systemImage: PortfolioTab.stocks.symbol) }
+
+            HoldingSectionView(title: "Stocks ISA", account: "Stocks ISA", holdings: holdings,
+                               allowImport: false)
+                .tabItem { Label("Stocks ISA", systemImage: PortfolioTab.stocksISA.symbol) }
+
+            CashTabView(accounts: cashAccounts)
+                .tabItem { Label("Cash", systemImage: PortfolioTab.cash.symbol) }
+
+            HoldingSectionView(title: "Crypto", account: "Crypto", holdings: holdings,
+                               allowImport: false)
+                .tabItem { Label("Crypto", systemImage: PortfolioTab.crypto.symbol) }
+
+            PropertyTabView(properties: properties)
+                .tabItem { Label("Property", systemImage: PortfolioTab.property.symbol) }
         }
-    }
-
-    private var portfolioSummary: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            Text("TOTAL PORTFOLIO VALUE")
-                .font(.caption.weight(.bold))
-                .tracking(1.1)
-                .foregroundStyle(.secondary)
-
-            Text(totalValue, format: .currency(code: "GBP"))
-                .font(.system(size: 38, weight: .bold, design: .rounded))
-                .minimumScaleFactor(0.65)
-                .lineLimit(1)
-                .contentTransition(.numericText())
-
-            HStack(spacing: 7) {
-                Image(systemName: totalProfitLoss >= 0 ? "arrow.up.right" : "arrow.down.right")
-                Text(totalProfitLoss, format: .currency(code: "GBP"))
-                Text(totalReturn.formatted(.number.precision(.fractionLength(2))) + "%")
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(totalProfitLoss >= 0 ? .green : .red)
-
-            Divider().overlay(Color.white.opacity(0.12))
-
-            HStack(alignment: .top) {
-                summaryMetric(title: "Invested", value: totalCost)
-                Spacer()
-                summaryMetric(title: "Holdings", value: Double(holdings.count), isCount: true)
-                Spacer()
-                summaryMetric(title: "Total return", value: totalReturn, isPercentage: true)
-            }
-        }
-        .padding(20)
-        .background {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(Color(uiColor: .secondarySystemBackground))
-        }
-    }
-
-    private func summaryMetric(title: String, value: Double, isCount: Bool = false, isPercentage: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if isCount {
-                Text("\(Int(value))")
-                    .font(.headline.weight(.semibold))
-            } else if isPercentage {
-                Text("\(value, specifier: "%.2f")%")
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(value >= 0 ? .green : .red)
-            } else {
-                Text(value, format: .currency(code: "GBP"))
-                    .font(.headline.weight(.semibold))
-                    .minimumScaleFactor(0.75)
-                    .lineLimit(1)
+        .tint(.accentColor)
+        .task {
+            await refreshPrices()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 900_000_000_000)
+                if !Task.isCancelled { await refreshPrices() }
             }
         }
     }
 
     @MainActor
-    private func refreshMarketPrices() async {
-        guard !isRefreshingPrices else { return }
-        let eligibleHoldings = holdings.filter {
-            ["Stocks", "ETFs", "Index funds", "Crypto"].contains($0.assetType)
-        }
-        guard !eligibleHoldings.isEmpty else {
-            recordPortfolioSnapshot()
+    private func refreshPrices() async {
+        guard !isRefreshing else { return }
+        let eligible = holdings.filter { $0.assetType != "Cash" && $0.assetType != "Other" }
+        guard !eligible.isEmpty else {
+            recordSnapshot()
             return
         }
-
-        isRefreshingPrices = true
-        defer { isRefreshingPrices = false }
-
+        isRefreshing = true
+        defer { isRefreshing = false }
         let service = MarketPriceService()
-        for holding in eligibleHoldings {
+        for holding in eligible {
             do {
                 let quote = try await service.priceInGBP(for: holding.symbol)
                 holding.currentPrice = quote.gbp
                 holding.currency = "GBP"
                 holding.updatedAt = .now
             } catch {
-                // Keep the last known price if an individual quote cannot be fetched.
+                // Retain the last successfully retrieved price.
             }
         }
-
-        recordPortfolioSnapshot()
-    }
-
-    private var allocationSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            sectionHeading("Asset allocation", subtitle: "Breakdown by current market value")
-
-            if allocation.isEmpty {
-                emptySectionMessage("Add holdings to see your asset allocation.")
-            } else {
-                HStack(spacing: 18) {
-                    Chart(allocation) { item in
-                        SectorMark(
-                            angle: .value("Value", item.value),
-                            innerRadius: .ratio(0.68),
-                            angularInset: 2
-                        )
-                        .foregroundStyle(by: .value("Asset type", item.category))
-                        .cornerRadius(4)
-                    }
-                    .chartLegend(.hidden)
-                    .frame(width: 142, height: 142)
-                    .overlay {
-                        VStack(spacing: 2) {
-                            Text("ASSETS")
-                                .font(.system(size: 9, weight: .bold))
-                                .tracking(0.8)
-                                .foregroundStyle(.secondary)
-                            Text("\(holdings.count)")
-                                .font(.title2.bold())
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 11) {
-                        ForEach(allocation) { item in
-                            HStack(spacing: 7) {
-                                Circle()
-                                    .fill(categoryColor(for: item.category))
-                                    .frame(width: 8, height: 8)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.category)
-                                        .font(.caption.weight(.medium))
-                                        .lineLimit(1)
-                                    Text(item.value, format: .currency(code: "GBP"))
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 2)
-                                Text(totalValue > 0 ? "\(item.value / totalValue * 100, specifier: "%.1f")%" : "0%")
-                                    .font(.caption.weight(.semibold).monospacedDigit())
-                            }
-                        }
-                    }
-                }
-                .padding(16)
-                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
-            }
-        }
-    }
-
-    private var performanceSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionHeading("Performance", subtitle: "Recorded portfolio value · GBP")
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 7) {
-                    ForEach(PerformanceRange.allCases) { range in
-                        Button {
-                            selectedPerformanceRange = range
-                        } label: {
-                            Text(range.rawValue)
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 8)
-                                .background(
-                                    selectedPerformanceRange == range ? Color.accentColor : Color(uiColor: .tertiarySystemBackground),
-                                    in: Capsule()
-                                )
-                                .foregroundStyle(selectedPerformanceRange == range ? .white : .primary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 12) {
-                if let latest = visibleSnapshots.last {
-                    Text(latest.totalValue, format: .currency(code: "GBP"))
-                        .font(.title2.bold())
-                        .contentTransition(.numericText())
-
-                    if visibleSnapshots.count >= 2,
-                       let first = visibleSnapshots.first {
-                        let change = latest.totalValue - first.totalValue
-                        let percentage = first.totalValue == 0 ? 0 : change / first.totalValue * 100
-                        HStack(spacing: 5) {
-                            Image(systemName: change >= 0 ? "arrow.up.right" : "arrow.down.right")
-                            Text(change, format: .currency(code: "GBP"))
-                            Text("\(percentage, specifier: "%.2f")%")
-                        }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(change >= 0 ? .green : .red)
-                    }
-
-                    if visibleSnapshots.count >= 2 {
-                        Chart(visibleSnapshots) { snapshot in
-                            AreaMark(
-                                x: .value("Time", snapshot.capturedAt),
-                                y: .value("Value", snapshot.totalValue)
-                            )
-                            .foregroundStyle(Color.accentColor.opacity(0.12))
-                            .interpolationMethod(.catmullRom)
-
-                            LineMark(
-                                x: .value("Time", snapshot.capturedAt),
-                                y: .value("Value", snapshot.totalValue)
-                            )
-                            .foregroundStyle(Color.accentColor)
-                            .lineStyle(StrokeStyle(lineWidth: 2.5))
-                            .interpolationMethod(.catmullRom)
-                        }
-                        .chartXAxis {
-                            AxisMarks(values: .automatic(desiredCount: 4))
-                        }
-                        .chartYAxis {
-                            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) {
-                                AxisValueLabel(format: .currency(code: "GBP").precision(.fractionLength(0)))
-                            }
-                        }
-                        .frame(height: 190)
-                    } else {
-                        Text("One snapshot recorded so far. More points will appear as prices refresh.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, minHeight: 130, alignment: .center)
-                    }
-
-                    Text("Last snapshot: " + latest.capturedAt.formatted(date: .abbreviated, time: .shortened))
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                } else {
-                    Image(systemName: "chart.xyaxis.line")
-                        .font(.title2)
-                        .foregroundStyle(.secondary)
-                    Text("Building your portfolio history")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Snapshots are recorded when prices refresh. Keep the app open for regular 15-minute updates; iOS may pause refreshes in the background. Historical data starts with this version.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if !snapshots.isEmpty {
-                    Divider()
-                    Button(role: .destructive) {
-                        showingDeleteSnapshotsConfirmation = true
-                    } label: {
-                        Label("Delete all snapshots (\(snapshots.count))", systemImage: "trash")
-                            .font(.caption.weight(.medium))
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(17)
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
-        }
-        .confirmationDialog("Delete all portfolio snapshots?", isPresented: $showingDeleteSnapshotsConfirmation, titleVisibility: .visible) {
-            Button("Delete all snapshots", role: .destructive) {
-                deleteAllSnapshots()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This permanently clears the performance history stored on this iPhone. Your holdings and transactions will not be affected.")
-        }
+        recordSnapshot()
     }
 
     @MainActor
-    private func deleteAllSnapshots() {
-        let storedSnapshots = (try? modelContext.fetch(FetchDescriptor<PortfolioSnapshot>())) ?? []
-        for snapshot in storedSnapshots {
-            modelContext.delete(snapshot)
-        }
-        try? modelContext.save()
-    }
-
-    @MainActor
-    private func recordPortfolioSnapshot() {
-        guard !holdings.isEmpty else { return }
+    private func recordSnapshot() {
+        let total = totalValue
+        guard total > 0 else { return }
         let now = Date.now
         var descriptor = FetchDescriptor<PortfolioSnapshot>(
             sortBy: [SortDescriptor(\PortfolioSnapshot.capturedAt, order: .reverse)]
         )
         descriptor.fetchLimit = 1
-
         if let latest = try? modelContext.fetch(descriptor).first,
            now.timeIntervalSince(latest.capturedAt) < 15 * 60 {
             latest.capturedAt = now
-            latest.totalValue = totalValue
-            latest.totalCostBasis = totalCost
+            latest.totalValue = total
         } else {
-            modelContext.insert(PortfolioSnapshot(
-                capturedAt: now,
-                totalValue: totalValue,
-                totalCostBasis: totalCost
-            ))
+            modelContext.insert(PortfolioSnapshot(capturedAt: now, totalValue: total,
+                                                  totalCostBasis: holdings.reduce(0) { $0 + $1.costBasis }))
         }
         try? modelContext.save()
     }
+}
 
-    private var holdingsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Holdings")
-                    .font(.title3.bold())
-                Spacer()
-                Text("\(holdings.count) assets")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Button { showingAddHolding = true } label: {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.title3)
-                }
-                .accessibilityLabel("Add holding")
-                .padding(.leading, 5)
-            }
+private struct OverviewTabView: View {
+    let holdings: [Holding]
+    let cashAccounts: [CashAccount]
+    let properties: [PropertyAsset]
+    let snapshots: [PortfolioSnapshot]
+    let totalValue: Double
 
-            if holdings.isEmpty {
-                emptySectionMessage("Your holdings will appear here once you add your first asset.")
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(holdings) { holding in
-                        NavigationLink {
-                            HoldingDetailView(holding: holding)
-                        } label: {
-                            HoldingRow(holding: holding)
+    private var stocks: Double {
+        holdings.filter { $0.assetType != "Crypto" && $0.accountType != "Stocks ISA" }
+            .reduce(0) { $0 + $1.marketValue }
+    }
+    private var isa: Double {
+        holdings.filter { $0.accountType == "Stocks ISA" }.reduce(0) { $0 + $1.marketValue }
+    }
+    private var crypto: Double {
+        holdings.filter { $0.assetType == "Crypto" }.reduce(0) { $0 + $1.marketValue }
+    }
+    private var cash: Double { cashAccounts.reduce(0) { $0 + $1.balance } }
+    private var equity: Double { properties.reduce(0) { $0 + $1.equity } }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("TOTAL NET WORTH")
+                            .font(.caption.weight(.bold)).tracking(1.1)
+                            .foregroundStyle(.secondary)
+                        Text(totalValue, format: .currency(code: "GBP"))
+                            .font(.system(size: 38, weight: .bold, design: .rounded))
+                            .minimumScaleFactor(0.65).lineLimit(1)
+                        Text("Combined value across all six portfolio areas")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(uiColor: .secondarySystemBackground),
+                                in: RoundedRectangle(cornerRadius: 22))
+
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Portfolio breakdown").font(.title3.bold())
+                        breakdownRow("Stocks · GIA", value: stocks, total: totalValue, icon: "chart.line.uptrend.xyaxis")
+                        breakdownRow("Stocks ISA", value: isa, total: totalValue, icon: "building.columns")
+                        breakdownRow("Cash", value: cash, total: totalValue, icon: "banknote")
+                        breakdownRow("Crypto", value: crypto, total: totalValue, icon: "bitcoinsign.circle")
+                        breakdownRow("Property equity", value: equity, total: totalValue, icon: "house")
+                    }
+                    .padding(17).background(Color(uiColor: .secondarySystemBackground),
+                                            in: RoundedRectangle(cornerRadius: 20))
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Portfolio history").font(.title3.bold())
+                        if snapshots.count > 1 {
+                            Chart(snapshots) { point in
+                                AreaMark(x: .value("Date", point.capturedAt),
+                                         y: .value("Value", point.totalValue))
+                                    .foregroundStyle(Color.accentColor.opacity(0.13))
+                                LineMark(x: .value("Date", point.capturedAt),
+                                         y: .value("Value", point.totalValue))
+                                    .foregroundStyle(Color.accentColor)
+                                    .lineStyle(StrokeStyle(lineWidth: 2.5))
+                            }
+                            .chartYAxis {
+                                AxisMarks(position: .leading) {
+                                    AxisValueLabel(format: .currency(code: "GBP").precision(.fractionLength(0)))
+                                }
+                            }
+                            .frame(height: 190)
+                        } else {
+                            Text("History will appear as portfolio snapshots are recorded.")
+                                .font(.subheadline).foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.plain)
-                        if holding.id != holdings.last?.id {
-                            Divider().padding(.leading, 56)
+                    }
+                    .padding(17).background(Color(uiColor: .secondarySystemBackground),
+                                            in: RoundedRectangle(cornerRadius: 20))
+                }
+                .padding(18)
+            }
+            .background(Color(uiColor: .systemBackground))
+            .navigationTitle("Overview")
+        }
+    }
+
+    private func breakdownRow(_ title: String, value: Double, total: Double, icon: String) -> some View {
+        VStack(spacing: 7) {
+            HStack {
+                Label(title, systemImage: icon).font(.subheadline)
+                Spacer()
+                Text(value, format: .currency(code: "GBP")).font(.subheadline.weight(.semibold))
+                Text(total > 0 ? "\(value / total * 100, specifier: "%.1f")%" : "0%")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 48, alignment: .trailing)
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color(uiColor: .tertiarySystemFill))
+                    Capsule().fill(Color.accentColor)
+                        .frame(width: proxy.size.width * (total > 0 ? max(0, min(1, value / total)) : 0))
+                }
+            }.frame(height: 6)
+        }
+    }
+}
+
+private struct HoldingSectionView: View {
+    let title: String
+    let account: String
+    let holdings: [Holding]
+    let allowImport: Bool
+    @State private var showingAdd = false
+    @State private var showingImport = false
+
+    private var filtered: [Holding] {
+        if account == "Crypto" { return holdings.filter { $0.assetType == "Crypto" } }
+        if account == "Stocks ISA" { return holdings.filter { $0.accountType == "Stocks ISA" && $0.assetType != "Crypto" } }
+        return holdings.filter { $0.accountType != "Stocks ISA" && $0.assetType != "Crypto" }
+    }
+    private var total: Double { filtered.reduce(0) { $0 + $1.marketValue } }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(total, format: .currency(code: "GBP"))
+                            .font(.system(size: 30, weight: .bold, design: .rounded))
+                        Text("\(filtered.count) holdings").font(.caption).foregroundStyle(.secondary)
+                    }.padding(.vertical, 6)
+                }
+                Section(title) {
+                    if filtered.isEmpty {
+                        ContentUnavailableView("No holdings yet",
+                            systemImage: account == "Crypto" ? "bitcoinsign.circle" : "chart.line.uptrend.xyaxis",
+                            description: Text("Tap + to add your first holding."))
+                    } else {
+                        ForEach(filtered) { holding in
+                            NavigationLink {
+                                HoldingDetailView(holding: holding)
+                            } label: {
+                                HoldingRow(holding: holding)
+                            }
                         }
                     }
                 }
-                .padding(.horizontal, 14)
-                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
             }
+            .navigationTitle(title)
+            .toolbar {
+                if allowImport {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { showingImport = true } label: {
+                            Image(systemName: "arrow.down.doc")
+                        }.accessibilityLabel("Import from Trading 212")
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showingAdd = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("Add holding")
+                }
+            }
+            .sheet(isPresented: $showingAdd) {
+                AddHoldingView(defaultAccount: account == "Crypto" ? "Stocks GIA" : account,
+                               cryptoOnly: account == "Crypto")
+            }
+            .sheet(isPresented: $showingImport) { Trading212ImportView() }
         }
-    }
-
-    private func sectionHeading(_ title: String, subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.title3.bold())
-            Text(subtitle).font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    private func emptySectionMessage(_ message: String) -> some View {
-        Text(message)
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(17)
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
-    }
-
-    private func categoryColor(for category: String) -> Color {
-        let palette: [Color] = [.blue, .green, .orange, .purple, .pink, .teal]
-        let categories = AssetCategory.allCases.map(\.rawValue)
-        return palette[categories.firstIndex(of: category).map { $0 % palette.count } ?? 0]
     }
 }
 
 private struct HoldingRow: View {
     let holding: Holding
-
     var body: some View {
         HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.accentColor.opacity(0.15))
+            RoundedRectangle(cornerRadius: 11).fill(Color.accentColor.opacity(0.15))
                 .frame(width: 42, height: 42)
-                .overlay {
-                    Text(String(holding.symbol.prefix(2)).uppercased())
-                        .font(.caption.bold())
-                        .foregroundStyle(Color.accentColor)
-                }
-
+                .overlay { Text(String(holding.symbol.prefix(2)).uppercased()).font(.caption.bold()).foregroundStyle(Color.accentColor) }
             VStack(alignment: .leading, spacing: 4) {
-                Text(holding.name)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Text("\(holding.symbol.uppercased()) · \(holding.assetType)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Text("\(holding.units.formatted()) units")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                Text(holding.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text("\(holding.symbol) · \(holding.assetType)").font(.caption).foregroundStyle(.secondary)
+                Text("\(holding.units.formatted()) units").font(.caption2).foregroundStyle(.tertiary)
             }
-
-            Spacer(minLength: 8)
-
+            Spacer()
             VStack(alignment: .trailing, spacing: 4) {
-                Text(holding.marketValue, format: .currency(code: "GBP"))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                Text("\(holding.profitLoss >= 0 ? "+" : "")\(holding.profitLoss, format: .currency(code: "GBP"))")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(holding.profitLoss >= 0 ? .green : .red)
+                Text(holding.marketValue, format: .currency(code: "GBP")).font(.subheadline.weight(.semibold))
+                Text(holding.profitLoss, format: .currency(code: "GBP"))
+                    .font(.caption.weight(.medium)).foregroundStyle(holding.profitLoss >= 0 ? .green : .red)
                 Text("\(holding.profitLossPercentage, specifier: "%.2f")%")
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(holding.profitLoss >= 0 ? .green : .red)
+                    .font(.caption2).foregroundStyle(holding.profitLoss >= 0 ? .green : .red)
             }
-        }
-        .padding(.vertical, 13)
-        .contentShape(Rectangle())
+        }.padding(.vertical, 5)
     }
 }
 
 private struct HoldingDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    @State private var showingEditHolding = false
-    @State private var showingAddTransaction = false
-    @Query(sort: \PortfolioTransaction.date, order: .reverse) private var allTransactions: [PortfolioTransaction]
+    @State private var showingEdit = false
     let holding: Holding
-
-    private var holdingTransactions: [PortfolioTransaction] {
-        allTransactions.filter { $0.holdingSymbol == holding.symbol }
-    }
 
     var body: some View {
         List {
@@ -550,213 +349,22 @@ private struct HoldingDetailView: View {
                 LabeledContent("Average buy price", value: holding.averageBuyPrice.formatted(.currency(code: "GBP")))
                 LabeledContent("Current price", value: holding.currentPrice.formatted(.currency(code: "GBP")))
                 LabeledContent("Cost basis", value: holding.costBasis.formatted(.currency(code: "GBP")))
+                LabeledContent("Account", value: holding.assetType == "Crypto" ? "Crypto" : (holding.accountType ?? "Stocks GIA"))
             }
             Section("Performance") {
                 LabeledContent("Profit / loss", value: holding.profitLoss.formatted(.currency(code: "GBP")))
                 LabeledContent("Return", value: holding.profitLossPercentage.formatted(.number.precision(.fractionLength(2))) + "%")
-                LabeledContent("Last price entry", value: holding.updatedAt.formatted(date: .abbreviated, time: .shortened))
             }
             Section {
-                Button {
-                    showingAddTransaction = true
-                } label: {
-                    Label("Record transaction", systemImage: "plus.circle")
-                }
-                if holdingTransactions.isEmpty {
-                    Text("No transactions recorded yet.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(holdingTransactions) { transaction in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(transaction.type)
-                                    .font(.subheadline.weight(.semibold))
-                                Spacer()
-                                Text(transaction.date, format: .dateTime.day().month().year())
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            HStack {
-                                Text(transactionSummary(transaction))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                if transaction.type == "Sell" {
-                                    Text(transaction.realisedProfitLoss, format: .currency(code: "GBP"))
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(transaction.realisedProfitLoss >= 0 ? .green : .red)
-                                } else {
-                                    Text(transaction.grossValue, format: .currency(code: "GBP"))
-                                        .font(.caption.weight(.semibold))
-                                }
-                            }
-                            if !transaction.notes.isEmpty {
-                                Text(transaction.notes)
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                            }
-                        }
-                        .padding(.vertical, 3)
-                    }
-                }
-            } header: {
-                Text("Transaction history")
-            }
-            Section {
-                Button {
-                    showingEditHolding = true
-                } label: {
-                    Label("Edit holding", systemImage: "pencil")
-                }
+                Button("Edit holding") { showingEdit = true }
                 Button("Delete holding", role: .destructive) {
                     modelContext.delete(holding)
                     dismiss()
                 }
             }
         }
-        .navigationTitle(holding.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showingEditHolding) {
-            AddHoldingView(holding: holding)
-        }
-        .sheet(isPresented: $showingAddTransaction) {
-            AddPortfolioTransactionView(holding: holding)
-        }
-    }
-
-    private func transactionSummary(_ transaction: PortfolioTransaction) -> String {
-        if transaction.type == "Buy" || transaction.type == "Sell" {
-            return "\(transaction.units.formatted()) units @ \(transaction.unitPrice.formatted(.currency(code: "GBP")))"
-        }
-        return transaction.type == "Dividend" ? "Dividend received" : "Fee recorded"
-    }
-}
-
-private struct AddPortfolioTransactionView: View {
-    @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
-    let holding: Holding
-
-    private let types = ["Buy", "Sell", "Dividend", "Fee"]
-    @State private var type = "Buy"
-    @State private var date = Date.now
-    @State private var units = ""
-    @State private var unitPrice = ""
-    @State private var fee = "0"
-    @State private var cashAmount = ""
-    @State private var notes = ""
-
-    private var isTrade: Bool { type == "Buy" || type == "Sell" }
-    private var canSave: Bool {
-        if isTrade {
-            guard let quantity = Double(units), quantity > 0,
-                  let price = Double(unitPrice), price >= 0,
-                  let transactionFee = Double(fee), transactionFee >= 0 else { return false }
-            return type != "Sell" || quantity <= holding.units
-        }
-        return (Double(cashAmount) ?? 0) > 0
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Transaction") {
-                    Picker("Type", selection: $type) {
-                        ForEach(types, id: \.self) { Text($0).tag($0) }
-                    }
-                    DatePicker("Date", selection: $date, displayedComponents: .date)
-                }
-                if isTrade {
-                    Section("Trade details · GBP") {
-                        TextField("Units", text: $units).keyboardType(.decimalPad)
-                        TextField("Price per unit (£)", text: $unitPrice).keyboardType(.decimalPad)
-                        TextField("Trading fee (£)", text: $fee).keyboardType(.decimalPad)
-                        if type == "Sell" {
-                            Text("Estimated realised P/L: \(estimatedRealisedProfitLoss.formatted(.currency(code: "GBP")))")
-                                .font(.footnote)
-                                .foregroundStyle(estimatedRealisedProfitLoss >= 0 ? .green : .red)
-                        }
-                    }
-                } else {
-                    Section("Amount · GBP") {
-                        TextField(type == "Dividend" ? "Dividend received (£)" : "Fee amount (£)", text: $cashAmount)
-                            .keyboardType(.decimalPad)
-                    }
-                }
-                Section("Notes") {
-                    TextField("Optional note", text: $notes, axis: .vertical)
-                }
-                Section {
-                    Text(type == "Buy"
-                         ? "A buy increases your units and recalculates your average cost, including fees."
-                         : type == "Sell"
-                            ? "A sale reduces your units and records realised profit or loss using your average cost."
-                            : type == "Dividend"
-                                ? "Dividends are recorded as income. They do not automatically change your cash holding."
-                                : "Fees are recorded separately and do not automatically change your cash holding.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .navigationTitle("Record transaction")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { saveTransaction() }
-                        .disabled(!canSave)
-                }
-            }
-        }
-    }
-
-    private var estimatedRealisedProfitLoss: Double {
-        (Double(units) ?? 0) * ((Double(unitPrice) ?? 0) - holding.averageBuyPrice) - (Double(fee) ?? 0)
-    }
-
-    private func saveTransaction() {
-        if isTrade {
-            guard let quantity = Double(units),
-                  let price = Double(unitPrice),
-                  let transactionFee = Double(fee) else { return }
-
-            var realised = 0.0
-            if type == "Buy" {
-                let newUnits = holding.units + quantity
-                let newCost = holding.costBasis + quantity * price + transactionFee
-                holding.units = newUnits
-                holding.averageBuyPrice = newCost / newUnits
-            } else {
-                realised = quantity * (price - holding.averageBuyPrice) - transactionFee
-                holding.units = max(0, holding.units - quantity)
-            }
-
-            modelContext.insert(PortfolioTransaction(
-                holdingSymbol: holding.symbol,
-                holdingName: holding.name,
-                type: type,
-                date: date,
-                units: quantity,
-                unitPrice: price,
-                fee: transactionFee,
-                realisedProfitLoss: realised,
-                notes: notes.trimmingCharacters(in: .whitespacesAndNewlines)
-            ))
-        } else {
-            guard let amount = Double(cashAmount) else { return }
-            modelContext.insert(PortfolioTransaction(
-                holdingSymbol: holding.symbol,
-                holdingName: holding.name,
-                type: type,
-                date: date,
-                cashAmount: amount,
-                notes: notes.trimmingCharacters(in: .whitespacesAndNewlines)
-            ))
-        }
-
-        dismiss()
+        .navigationTitle(holding.name).navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showingEdit) { AddHoldingView(holding: holding, cryptoOnly: holding.assetType == "Crypto") }
     }
 }
 
@@ -764,98 +372,320 @@ private struct AddHoldingView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     let holding: Holding?
-
+    let cryptoOnly: Bool
     @State private var name: String
     @State private var symbol: String
-    @State private var category: AssetCategory
+    @State private var category: String
+    @State private var account: String
     @State private var units: String
-    @State private var averageBuyPrice: String
+    @State private var averagePrice: String
     @State private var currentPrice: String
 
-    init(holding: Holding? = nil) {
+    init(holding: Holding? = nil, defaultAccount: String = "Stocks GIA", cryptoOnly: Bool = false) {
         self.holding = holding
+        self.cryptoOnly = cryptoOnly
         _name = State(initialValue: holding?.name ?? "")
         _symbol = State(initialValue: holding?.symbol ?? "")
-        _category = State(initialValue: AssetCategory(rawValue: holding?.assetType ?? "") ?? .stocks)
+        _category = State(initialValue: holding?.assetType ?? (cryptoOnly ? "Crypto" : "Stocks"))
+        _account = State(initialValue: holding?.accountType ?? defaultAccount)
         _units = State(initialValue: holding.map { String($0.units) } ?? "")
-        _averageBuyPrice = State(initialValue: holding.map { String($0.averageBuyPrice) } ?? "")
+        _averagePrice = State(initialValue: holding.map { String($0.averageBuyPrice) } ?? "")
         _currentPrice = State(initialValue: holding.map { String($0.currentPrice) } ?? "")
     }
 
     private var canSave: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         !symbol.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        (Double(units) ?? 0) > 0 &&
-        (Double(averageBuyPrice) ?? -1) >= 0 &&
-        (currentPrice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (Double(currentPrice) ?? -1) >= 0)
+        (Double(units) ?? 0) > 0 && (Double(averagePrice) ?? -1) >= 0 &&
+        (currentPrice.isEmpty || (Double(currentPrice) ?? -1) >= 0)
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Asset") {
-                    TextField("Name (e.g. Vanguard S&P 500)", text: $name)
-                    TextField("Ticker / symbol (e.g. VUAG)", text: $symbol)
-                        .textInputAutocapitalization(.characters)
-                    Picker("Asset type", selection: $category) {
-                        ForEach(AssetCategory.allCases) { item in
-                            Text(item.rawValue).tag(item)
+                    TextField("Name", text: $name)
+                    TextField("Ticker / symbol", text: $symbol).textInputAutocapitalization(.characters)
+                    if cryptoOnly {
+                        LabeledContent("Asset type", value: "Crypto")
+                    } else {
+                        Picker("Asset type", selection: $category) {
+                            ForEach(["Stocks", "ETFs", "Index funds"], id: \.self) { Text($0).tag($0) }
+                        }
+                        Picker("Account", selection: $account) {
+                            Text("Stocks GIA").tag("Stocks GIA")
+                            Text("Stocks ISA").tag("Stocks ISA")
                         }
                     }
                 }
                 Section("Position · GBP") {
                     TextField("Units", text: $units).keyboardType(.decimalPad)
-                    TextField("Average buy price (£)", text: $averageBuyPrice).keyboardType(.decimalPad)
+                    TextField("Average buy price (£)", text: $averagePrice).keyboardType(.decimalPad)
                     TextField("Current price (£) · optional", text: $currentPrice).keyboardType(.decimalPad)
-                    Text("Leave blank to fetch the current quote automatically for supported stocks, ETFs, index funds and crypto.") 
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                Section {
-                    Text("For automatic quotes, enter Yahoo Finance symbols (for example VUAG.L, AAPL or ETH-GBP. For Vanguard FTSE Global All Cap, use VAFTGAG or ISIN GB00BD3RZ582; its daily NAV is sourced from Vanguard. Cash and other assets remain manual. Quotes are converted to GBP automatically.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    Text("Leave current price blank to fetch a supported market quote automatically.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
             }
             .navigationTitle(holding == nil ? "Add holding" : "Edit holding")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { saveHolding() }
-                        .disabled(!canSave)
+                    Button("Save", action: save).disabled(!canSave)
                 }
             }
         }
     }
 
-    private func saveHolding() {
-        guard let unitsValue = Double(units),
-              let averageValue = Double(averageBuyPrice) else { return }
-        let currentValue = currentPrice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? 0
-            : (Double(currentPrice) ?? 0)
-
+    private func save() {
+        guard let quantity = Double(units), let average = Double(averagePrice) else { return }
+        let price = currentPrice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : (Double(currentPrice) ?? 0)
         if let holding {
             holding.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
             holding.symbol = symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            holding.assetType = category.rawValue
-            holding.units = unitsValue
-            holding.averageBuyPrice = averageValue
-            holding.currentPrice = currentValue
+            holding.assetType = cryptoOnly ? "Crypto" : category
+            holding.accountType = cryptoOnly ? nil : account
+            holding.units = quantity
+            holding.averageBuyPrice = average
+            holding.currentPrice = price
             holding.updatedAt = .now
         } else {
-            let newHolding = Holding(
-                name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            modelContext.insert(Holding(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
                 symbol: symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
-                assetType: category.rawValue,
-                units: unitsValue,
-                averageBuyPrice: averageValue,
-                currentPrice: currentValue
-            )
-            modelContext.insert(newHolding)
+                assetType: cryptoOnly ? "Crypto" : category, units: quantity,
+                averageBuyPrice: average, currentPrice: price,
+                accountType: cryptoOnly ? nil : account))
+        }
+        dismiss()
+    }
+}
+
+private struct CashTabView: View {
+    @Environment(\.modelContext) private var modelContext
+    let accounts: [CashAccount]
+    @State private var showingAdd = false
+    private var total: Double { accounts.reduce(0) { $0 + $1.balance } }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(total, format: .currency(code: "GBP")).font(.system(size: 30, weight: .bold, design: .rounded))
+                        Text("\(accounts.count) cash accounts").font(.caption).foregroundStyle(.secondary)
+                    }.padding(.vertical, 6)
+                }
+                Section("Accounts") {
+                    if accounts.isEmpty {
+                        ContentUnavailableView("No cash accounts", systemImage: "banknote",
+                            description: Text("Add bank accounts, savings and cash balances here."))
+                    }
+                    ForEach(accounts) { account in
+                        NavigationLink {
+                            CashAccountDetailView(account: account)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(account.name).font(.subheadline.weight(.semibold))
+                                    Text("Updated \(account.updatedAt.formatted(date: .abbreviated, time: .omitted))")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(account.balance, format: .currency(code: "GBP")).font(.subheadline.weight(.semibold))
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Cash")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showingAdd = true } label: { Image(systemName: "plus") } } }
+            .sheet(isPresented: $showingAdd) { CashAccountFormView() }
+        }
+    }
+}
+
+private struct CashAccountDetailView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @State private var showingEdit = false
+    let account: CashAccount
+    var body: some View {
+        List {
+            Section("Balance") { LabeledContent("Current balance", value: account.balance.formatted(.currency(code: "GBP"))) }
+            Section {
+                Button("Edit account") { showingEdit = true }
+                Button("Delete account", role: .destructive) { modelContext.delete(account); dismiss() }
+            }
+        }
+        .navigationTitle(account.name)
+        .sheet(isPresented: $showingEdit) { CashAccountFormView(account: account) }
+    }
+}
+
+private struct CashAccountFormView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    let account: CashAccount?
+    @State private var name: String
+    @State private var balance: String
+    init(account: CashAccount? = nil) {
+        self.account = account
+        _name = State(initialValue: account?.name ?? "")
+        _balance = State(initialValue: account.map { String($0.balance) } ?? "")
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Cash account") {
+                    TextField("Account name", text: $name)
+                    TextField("Balance (£)", text: $balance).keyboardType(.decimalPad)
+                }
+            }
+            .navigationTitle(account == nil ? "Add cash account" : "Edit cash account")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (Double(balance) ?? -1) < 0)
+                }
+            }
+        }
+    }
+    private func save() {
+        guard let amount = Double(balance) else { return }
+        if let account {
+            account.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            account.balance = amount
+            account.updatedAt = .now
+        } else {
+            modelContext.insert(CashAccount(name: name.trimmingCharacters(in: .whitespacesAndNewlines), balance: amount))
+        }
+        dismiss()
+    }
+}
+
+private struct PropertyTabView: View {
+    @Environment(\.modelContext) private var modelContext
+    let properties: [PropertyAsset]
+    @State private var showingAdd = false
+    private var totalValue: Double { properties.reduce(0) { $0 + $1.currentValue } }
+    private var totalDebt: Double { properties.reduce(0) { $0 + $1.mortgageBalance } }
+    private var totalEquity: Double { properties.reduce(0) { $0 + $1.equity } }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(totalEquity, format: .currency(code: "GBP"))
+                            .font(.system(size: 30, weight: .bold, design: .rounded))
+                        Text("Net property equity").font(.caption).foregroundStyle(.secondary)
+                        HStack {
+                            Text("Property value: \(totalValue, format: .currency(code: "GBP"))")
+                            Spacer()
+                            Text("Debt: \(totalDebt, format: .currency(code: "GBP"))")
+                        }.font(.caption).foregroundStyle(.secondary)
+                    }.padding(.vertical, 6)
+                }
+                Section("Properties") {
+                    if properties.isEmpty {
+                        ContentUnavailableView("No properties", systemImage: "house",
+                            description: Text("Add a property and its outstanding mortgage. Only net equity contributes to the overview."))
+                    }
+                    ForEach(properties) { property in
+                        NavigationLink {
+                            PropertyDetailView(property: property)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack {
+                                    Text(property.name).font(.subheadline.weight(.semibold))
+                                    Spacer()
+                                    Text(property.equity, format: .currency(code: "GBP")).font(.subheadline.weight(.semibold))
+                                }
+                                Text("Value \(property.currentValue, format: .currency(code: "GBP")) · Mortgage \(property.mortgageBalance, format: .currency(code: "GBP"))")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }.padding(.vertical, 4)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Property")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showingAdd = true } label: { Image(systemName: "plus") } } }
+            .sheet(isPresented: $showingAdd) { PropertyFormView() }
+        }
+    }
+}
+
+private struct PropertyDetailView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @State private var showingEdit = false
+    let property: PropertyAsset
+    var body: some View {
+        List {
+            Section("Valuation") {
+                LabeledContent("Current property value", value: property.currentValue.formatted(.currency(code: "GBP")))
+                LabeledContent("Outstanding mortgage", value: property.mortgageBalance.formatted(.currency(code: "GBP")))
+                LabeledContent("Net equity", value: property.equity.formatted(.currency(code: "GBP")))
+            }
+            Section {
+                Button("Edit property") { showingEdit = true }
+                Button("Delete property", role: .destructive) { modelContext.delete(property); dismiss() }
+            }
+        }
+        .navigationTitle(property.name)
+        .sheet(isPresented: $showingEdit) { PropertyFormView(property: property) }
+    }
+}
+
+private struct PropertyFormView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    let property: PropertyAsset?
+    @State private var name: String
+    @State private var value: String
+    @State private var mortgage: String
+    init(property: PropertyAsset? = nil) {
+        self.property = property
+        _name = State(initialValue: property?.name ?? "")
+        _value = State(initialValue: property.map { String($0.currentValue) } ?? "")
+        _mortgage = State(initialValue: property.map { String($0.mortgageBalance) } ?? "0")
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Property") {
+                    TextField("Property name", text: $name)
+                    TextField("Current market value (£)", text: $value).keyboardType(.decimalPad)
+                    TextField("Outstanding mortgage / debt (£)", text: $mortgage).keyboardType(.decimalPad)
+                }
+                Section {
+                    let equity = (Double(value) ?? 0) - (Double(mortgage) ?? 0)
+                    LabeledContent("Net equity", value: equity.formatted(.currency(code: "GBP")))
+                    Text("Only net equity is included in the overall portfolio value.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle(property == nil ? "Add property" : "Edit property")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save)
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty ||
+                                  (Double(value) ?? -1) < 0 || (Double(mortgage) ?? -1) < 0)
+                }
+            }
+        }
+    }
+    private func save() {
+        guard let marketValue = Double(value), let debt = Double(mortgage) else { return }
+        if let property {
+            property.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            property.currentValue = marketValue
+            property.mortgageBalance = debt
+            property.updatedAt = .now
+        } else {
+            modelContext.insert(PropertyAsset(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                                              currentValue: marketValue, mortgageBalance: debt))
         }
         dismiss()
     }

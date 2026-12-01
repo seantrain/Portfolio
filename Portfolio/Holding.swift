@@ -13,10 +13,12 @@ final class Holding {
     var updatedAt: Date
     var externalSource: String? = nil
     var externalID: String? = nil
+    var accountType: String? = nil
 
     init(name: String, symbol: String, assetType: String, units: Double,
          averageBuyPrice: Double, currentPrice: Double, currency: String = "GBP",
-         externalSource: String? = nil, externalID: String? = nil) {
+         externalSource: String? = nil, externalID: String? = nil,
+         accountType: String? = nil) {
         self.name = name
         self.symbol = symbol
         self.assetType = assetType
@@ -27,6 +29,7 @@ final class Holding {
         self.updatedAt = .now
         self.externalSource = externalSource
         self.externalID = externalID
+        self.accountType = accountType
     }
 
     var marketValue: Double { units * currentPrice }
