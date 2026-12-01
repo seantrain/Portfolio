@@ -410,7 +410,13 @@ private struct HoldingDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @State private var showingEditHolding = false
+    @State private var showingAddTransaction = false
+    @Query(sort: \\PortfolioTransaction.date, order: .reverse) private var allTransactions: [PortfolioTransaction]
     let holding: Holding
+
+    private var holdingTransactions: [PortfolioTransaction] {
+        allTransactions.filter { $0.holdingSymbol == holding.symbol }
+    }
 
     var body: some View {
         List {
@@ -425,6 +431,52 @@ private struct HoldingDetailView: View {
                 LabeledContent("Profit / loss", value: holding.profitLoss.formatted(.currency(code: "GBP")))
                 LabeledContent("Return", value: holding.profitLossPercentage.formatted(.number.precision(.fractionLength(2))) + "%")
                 LabeledContent("Last price entry", value: holding.updatedAt.formatted(date: .abbreviated, time: .shortened))
+            }
+            Section {
+                Button {
+                    showingAddTransaction = true
+                } label: {
+                    Label("Record transaction", systemImage: "plus.circle")
+                }
+                if holdingTransactions.isEmpty {
+                    Text("No transactions recorded yet.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(holdingTransactions) { transaction in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(transaction.type)
+                                    .font(.subheadline.weight(.semibold))
+                                Spacer()
+                                Text(transaction.date, format: .dateTime.day().month().year())
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            HStack {
+                                Text(transactionSummary(transaction))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                if transaction.type == "Sell" {
+                                    Text(transaction.realisedProfitLoss, format: .currency(code: "GBP"))
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(transaction.realisedProfitLoss >= 0 ? .green : .red)
+                                } else {
+                                    Text(transaction.grossValue, format: .currency(code: "GBP"))
+                                        .font(.caption.weight(.semibold))
+                                }
+                            }
+                            if !transaction.notes.isEmpty {
+                                Text(transaction.notes)
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .padding(.vertical, 3)
+                    }
+                }
+            } header: {
+                Text("Transaction history")
             }
             Section {
                 Button {
@@ -443,6 +495,144 @@ private struct HoldingDetailView: View {
         .sheet(isPresented: $showingEditHolding) {
             AddHoldingView(holding: holding)
         }
+        .sheet(isPresented: $showingAddTransaction) {
+            AddPortfolioTransactionView(holding: holding)
+        }
+    }
+
+    private func transactionSummary(_ transaction: PortfolioTransaction) -> String {
+        if transaction.type == "Buy" || transaction.type == "Sell" {
+            return "\\(transaction.units.formatted()) units @ \\(transaction.unitPrice.formatted(.currency(code: "GBP")))"
+        }
+        return transaction.type == "Dividend" ? "Dividend received" : "Fee recorded"
+    }
+}
+
+private struct AddPortfolioTransactionView: View {
+    @Environment(\\.modelContext) private var modelContext
+    @Environment(\\.dismiss) private var dismiss
+    let holding: Holding
+
+    private let types = ["Buy", "Sell", "Dividend", "Fee"]
+    @State private var type = "Buy"
+    @State private var date = Date.now
+    @State private var units = ""
+    @State private var unitPrice = ""
+    @State private var fee = "0"
+    @State private var cashAmount = ""
+    @State private var notes = ""
+
+    private var isTrade: Bool { type == "Buy" || type == "Sell" }
+    private var canSave: Bool {
+        if isTrade {
+            guard let quantity = Double(units), quantity > 0,
+                  let price = Double(unitPrice), price >= 0,
+                  let transactionFee = Double(fee), transactionFee >= 0 else { return false }
+            return type != "Sell" || quantity <= holding.units
+        }
+        return (Double(cashAmount) ?? 0) > 0
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Transaction") {
+                    Picker("Type", selection: $type) {
+                        ForEach(types, id: \\.self) { Text($0).tag($0) }
+                    }
+                    DatePicker("Date", selection: $date, displayedComponents: .date)
+                }
+                if isTrade {
+                    Section("Trade details · GBP") {
+                        TextField("Units", text: $units).keyboardType(.decimalPad)
+                        TextField("Price per unit (£)", text: $unitPrice).keyboardType(.decimalPad)
+                        TextField("Trading fee (£)", text: $fee).keyboardType(.decimalPad)
+                        if type == "Sell" {
+                            Text("Estimated realised P/L: \\(estimatedRealisedProfitLoss.formatted(.currency(code: "GBP")))")
+                                .font(.footnote)
+                                .foregroundStyle(estimatedRealisedProfitLoss >= 0 ? .green : .red)
+                        }
+                    }
+                } else {
+                    Section("Amount · GBP") {
+                        TextField(type == "Dividend" ? "Dividend received (£)" : "Fee amount (£)", text: $cashAmount)
+                            .keyboardType(.decimalPad)
+                    }
+                }
+                Section("Notes") {
+                    TextField("Optional note", text: $notes, axis: .vertical)
+                }
+                Section {
+                    Text(type == "Buy"
+                         ? "A buy increases your units and recalculates your average cost, including fees."
+                         : type == "Sell"
+                            ? "A sale reduces your units and records realised profit or loss using your average cost."
+                            : type == "Dividend"
+                                ? "Dividends are recorded as income. They do not automatically change your cash holding."
+                                : "Fees are recorded separately and do not automatically change your cash holding.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Record transaction")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { saveTransaction() }
+                        .disabled(!canSave)
+                }
+            }
+        }
+    }
+
+    private var estimatedRealisedProfitLoss: Double {
+        (Double(units) ?? 0) * ((Double(unitPrice) ?? 0) - holding.averageBuyPrice) - (Double(fee) ?? 0)
+    }
+
+    private func saveTransaction() {
+        if isTrade {
+            guard let quantity = Double(units),
+                  let price = Double(unitPrice),
+                  let transactionFee = Double(fee) else { return }
+
+            var realised = 0.0
+            if type == "Buy" {
+                let newUnits = holding.units + quantity
+                let newCost = holding.costBasis + quantity * price + transactionFee
+                holding.units = newUnits
+                holding.averageBuyPrice = newCost / newUnits
+            } else {
+                realised = quantity * (price - holding.averageBuyPrice) - transactionFee
+                holding.units = max(0, holding.units - quantity)
+            }
+
+            modelContext.insert(PortfolioTransaction(
+                holdingSymbol: holding.symbol,
+                holdingName: holding.name,
+                type: type,
+                date: date,
+                units: quantity,
+                unitPrice: price,
+                fee: transactionFee,
+                realisedProfitLoss: realised,
+                notes: notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            ))
+        } else {
+            guard let amount = Double(cashAmount) else { return }
+            modelContext.insert(PortfolioTransaction(
+                holdingSymbol: holding.symbol,
+                holdingName: holding.name,
+                type: type,
+                date: date,
+                cashAmount: amount,
+                notes: notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            ))
+        }
+
+        dismiss()
     }
 }
 
