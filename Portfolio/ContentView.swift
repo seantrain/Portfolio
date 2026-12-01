@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 import Charts
 import WidgetKit
+import LocalAuthentication
 
 private enum PortfolioTab: String, CaseIterable, Identifiable {
     case overview = "Overview"
