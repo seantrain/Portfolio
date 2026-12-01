@@ -72,8 +72,9 @@ struct MarketPriceService {
         let urlString = "https://www.vanguard.co.uk/professional/product/fund/equity/8617/ftse-global-all-cap-index-fund-gbp-acc"
         guard let url = URL(string: urlString) else { throw PriceError.invalidResponse }
 
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
 
         let (data, response) = try await session.data(for: request)
@@ -125,8 +126,9 @@ struct MarketPriceService {
         ]
         guard let url = components?.url else { throw PriceError.invalidSymbol }
 
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.setValue("Portfolio-iOS/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw PriceError.noQuote

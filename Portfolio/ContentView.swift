@@ -40,17 +40,15 @@ private enum PropertySort: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 private enum HistoryRange: String, CaseIterable, Identifiable {
-    case hour = "1H", day = "1D", week = "1W", month = "1M", threeMonths = "3M", sixMonths = "6M", yearToDate = "YTD", year = "1Y", all = "All"
+    case day = "1D", week = "1W", month = "1M", threeMonths = "3M", yearToDate = "YTD", year = "1Y", all = "All"
     var id: String { rawValue }
     func startDate(from now: Date) -> Date? {
         let calendar = Calendar.current
         switch self {
-        case .hour: return calendar.date(byAdding: .hour, value: -1, to: now)
         case .day: return calendar.date(byAdding: .day, value: -1, to: now)
         case .week: return calendar.date(byAdding: .day, value: -7, to: now)
         case .month: return calendar.date(byAdding: .month, value: -1, to: now)
         case .threeMonths: return calendar.date(byAdding: .month, value: -3, to: now)
-        case .sixMonths: return calendar.date(byAdding: .month, value: -6, to: now)
         case .year: return calendar.date(byAdding: .year, value: -1, to: now)
         case .yearToDate: return calendar.date(from: calendar.dateComponents([.year], from: now))
         case .all: return nil
@@ -164,6 +162,7 @@ struct ContentView: View {
     @State private var isRefreshing = false
     @State private var selectedTab: PortfolioTab = .overview
     @State private var isLocked = UserDefaults.standard.bool(forKey: "portfolioAppLockEnabled")
+    @State private var isAuthenticating = false
     @AppStorage("portfolioAppLockEnabled") private var appLockEnabled = false
     @AppStorage("portfolioAppearance") private var appearance = "system"
     @AppStorage("portfolioTabOrder") private var tabOrderStorage = PortfolioTab.defaultOrder.joined(separator: "|")
@@ -213,16 +212,27 @@ struct ContentView: View {
             }
         }
         .onAppear {
-            if appLockEnabled { isLocked = true; authenticate() }
+            if appLockEnabled && isLocked { authenticate() }
         }
         .onChange(of: appLockEnabled) { _, enabled in
             isLocked = enabled
             if enabled { authenticate() }
+            else { isAuthenticating = false }
         }
         .onChange(of: scenePhase) { _, phase in
-            if appLockEnabled {
-                if phase != .active { isLocked = true }
-                else { authenticate() }
+            guard appLockEnabled else { return }
+            switch phase {
+            case .background:
+                isLocked = true
+                isAuthenticating = false
+            case .inactive:
+                // Face ID itself briefly makes the app inactive. Do not relock
+                // or start another prompt while that authentication is running.
+                if !isAuthenticating { isLocked = true }
+            case .active:
+                if isLocked && !isAuthenticating { authenticate() }
+            @unknown default:
+                break
             }
         }
         .task {
@@ -237,15 +247,20 @@ struct ContentView: View {
 
     private func authenticate() {
         guard appLockEnabled else { isLocked = false; return }
+        guard !isAuthenticating else { return }
+        isAuthenticating = true
         let context = LAContext()
         var policyError: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &policyError) else {
+            isAuthenticating = false
             isLocked = true
             return
         }
         context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock your portfolio") { success, _ in
             DispatchQueue.main.async {
-                if success { isLocked = false }
+                isAuthenticating = false
+                if success && scenePhase == .active { isLocked = false }
+                else { isLocked = true }
             }
         }
     }
@@ -256,7 +271,7 @@ struct ContentView: View {
         case .overview:
             OverviewTabView(holdings: holdings, cashAccounts: cashAccounts, properties: properties,
                             snapshots: snapshots, totalValue: totalValue, isRefreshing: isRefreshing,
-                            refreshAction: { await refreshPrices() })
+                            refreshAction: { await refreshPrices(force: true) })
         case .stocks:
             HoldingSectionView(title: tab.rawValue, account: "Stocks GIA", holdings: holdings,
                                snapshots: snapshots, allowImport: true, accountType: "Stocks GIA")
@@ -282,8 +297,13 @@ struct ContentView: View {
     }
 
     @MainActor
-    private func refreshPrices() async {
-        guard !isRefreshing else { return }
+    private func refreshPrices(force: Bool = false) async {
+        if isRefreshing && force {
+            while isRefreshing && !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+        }
+        guard !isRefreshing, !Task.isCancelled else { return }
         let eligible = holdings.filter { $0.assetType != "Cash" && $0.assetType != "Other" }
         guard !eligible.isEmpty else {
             recordSnapshot()
@@ -782,7 +802,7 @@ private struct CashTabView: View {
                                     Text(account.name).font(.subheadline.weight(.semibold))
                                     Text(account.accountType).font(.caption).foregroundStyle(.secondary)
                                     HStack(spacing: 8) {
-                                        if account.accountType != "Premium Bonds", let rate = account.interestRate { Text(String(format: "%.2f%% AER", rate)) }
+                                        if let rate = account.interestRate { Text(String(format: "%.2f%% AER", rate)) }
                                         if account.accountType != "Premium Bonds", account.accountType != "Current account", let maturity = account.maturityDate { Text("Matures \(maturity.formatted(date: .abbreviated, time: .omitted))") }
                                     }.font(.caption2).foregroundStyle(.secondary)
                                 }
@@ -862,7 +882,6 @@ private struct CashAccountFormView: View {
                     TextField("Balance (£)", text: $balance).keyboardType(.decimalPad)
                     TextField("Interest rate (% AER)", text: $interestRate).keyboardType(.decimalPad)
                         .onChange(of: accountType) { _, newValue in
-                            if newValue == "Premium Bonds" { interestRate = "" }
                             if newValue == "Current account" || newValue == "Premium Bonds" { hasMaturityDate = false }
                         }
                     if accountType != "Premium Bonds", accountType != "Current account" {
@@ -888,13 +907,13 @@ private struct CashAccountFormView: View {
             account.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
             account.balance = amount
             account.accountType = accountType
-            account.interestRate = accountType == "Premium Bonds" || interestRate.isEmpty ? nil : Double(interestRate)
+            account.interestRate = interestRate.isEmpty ? nil : Double(interestRate)
             account.maturityDate = hasMaturityDate && accountType != "Premium Bonds" && accountType != "Current account" ? maturityDate : nil
             account.updatedAt = .now
         } else {
             modelContext.insert(CashAccount(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
                 balance: amount, accountType: accountType,
-                interestRate: accountType == "Premium Bonds" || interestRate.isEmpty ? nil : Double(interestRate),
+                interestRate: interestRate.isEmpty ? nil : Double(interestRate),
                 maturityDate: hasMaturityDate && accountType != "Premium Bonds" && accountType != "Current account" ? maturityDate : nil))
         }
         dismiss()
