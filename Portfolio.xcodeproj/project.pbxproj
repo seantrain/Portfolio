@@ -57,6 +57,7 @@
         A10000000000000000000061 /* PortfolioApp.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000051; };
         A10000000000000000000062 /* Holding.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000052; };
         A10000000000000000000063 /* ContentView.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000053; };
+        A10000000000000000000064 /* MarketPriceService.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000054; };
         A10000000000000000000021 /* Sources */ = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000061, A10000000000000000000062, A10000000000000000000063, A10000000000000000000064,); runOnlyForDeploymentPostprocessing = 0; };
         A10000000000000000000022 /* Frameworks */ = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
         A10000000000000000000023 /* Resources */ = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
