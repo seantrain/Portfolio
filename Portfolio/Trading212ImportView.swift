@@ -9,6 +9,7 @@ private enum Trading212ImportError: LocalizedError {
     case unsupportedCurrency(String)
     case invalidResponse
     case http(Int, String)
+    case rateLimited
     case missingCredentials
 
     var errorDescription: String? {
@@ -17,6 +18,7 @@ private enum Trading212ImportError: LocalizedError {
         case .unsupportedCurrency(let currency): return "The Trading 212 account uses \(currency). This app currently stores portfolio values in GBP, so importing this account would give misleading totals."
         case .invalidResponse: return "Trading 212 returned data in an unexpected format."
         case .http(let code, let message): return "Trading 212 API error (\(code)): \(message)"
+        case .rateLimited: return "Trading 212 is still rate-limiting this account. Wait a minute or two before syncing again."
         case .missingCredentials: return "Enter your Trading 212 API key and secret."
         }
     }
@@ -97,20 +99,46 @@ private struct Trading212APIClient {
         guard let url = URL(string: path, relativeTo: URL(string: host)!) else {
             throw Trading212ImportError.invalidResponse
         }
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        let credentials = Data("\(apiKey):\(apiSecret)".utf8).base64EncodedString()
-        request.setValue("Basic \(credentials)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse else { throw Trading212ImportError.invalidResponse }
-        guard (200...299).contains(http.statusCode) else {
-            let message = String(data: data, encoding: .utf8) ?? "Request failed"
-            throw Trading212ImportError.http(http.statusCode, String(message.prefix(300)))
-        }
-        return try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
-    }
 
+        for attempt in 0...4 {
+            var request = URLRequest(url: url)
+            request.httpMethod = "GET"
+            let credentials = Data("\(apiKey):\(apiSecret)".utf8).base64EncodedString()
+            request.setValue("Basic \(credentials)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                throw Trading212ImportError.invalidResponse
+            }
+
+            if http.statusCode == 429 {
+                guard attempt < 4 else { throw Trading212ImportError.rateLimited }
+
+                let resetTimestamp = http.value(forHTTPHeaderField: "x-ratelimit-reset").flatMap(Double.init)
+                let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
+                let delay: TimeInterval
+                if let resetTimestamp {
+                    delay = min(max(resetTimestamp - Date().timeIntervalSince1970 + 1, 1), 120)
+                } else if let retryAfter {
+                    delay = min(max(retryAfter, 1), 120)
+                } else {
+                    delay = min(pow(2, Double(attempt + 1)), 30)
+                }
+
+                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                continue
+            }
+
+            guard (200...299).contains(http.statusCode) else {
+                let message = String(data: data, encoding: .utf8) ?? "Request failed"
+                throw Trading212ImportError.http(http.statusCode, String(message.prefix(300)))
+            }
+            return try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        }
+
+        throw Trading212ImportError.rateLimited
+    }
     private func fetchPages(_ initialPath: String) async throws -> [[String: Any]] {
         var nextPath: String? = initialPath
         var collected: [[String: Any]] = []
@@ -132,18 +160,13 @@ private struct Trading212APIClient {
     }
 
     func download() async throws -> (summary: [String: Any], positions: [[String: Any]], orders: [[String: Any]], dividends: [[String: Any]], cashTransactions: [[String: Any]]) {
-        async let summaryValue = request(path: "/api/v0/equity/account/summary")
-        async let positionsValue = fetchPages("/api/v0/equity/positions")
-        async let ordersValue = fetchPages("/api/v0/equity/history/orders?limit=50")
-        async let dividendsValue = fetchPages("/api/v0/equity/history/dividends?limit=50")
-        async let transactionsValue = fetchPages("/api/v0/equity/history/transactions?limit=50")
-
-        let summaryPayload = try await summaryValue
+        // Keep requests sequential: Trading 212 applies endpoint limits per account.
+        let summaryPayload = try await request(path: "/api/v0/equity/account/summary")
         let summaryObject = summaryPayload as? [String: Any] ?? [:]
-        let positions = try await positionsValue
-        let orders = try await ordersValue
-        let dividends = try await dividendsValue
-        let transactions = try await transactionsValue
+        let positions = try await fetchPages("/api/v0/equity/positions")
+        let orders = try await fetchPages("/api/v0/equity/history/orders?limit=50")
+        let dividends = try await fetchPages("/api/v0/equity/history/dividends?limit=50")
+        let transactions = try await fetchPages("/api/v0/equity/history/transactions?limit=50")
         return (summaryObject, positions, orders, dividends, transactions)
     }
 }

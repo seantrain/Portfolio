@@ -59,6 +59,7 @@ struct ContentView: View {
     @State private var priceRefreshMessage = "Market prices have not been refreshed yet."
     @State private var lastPriceRefresh: Date?
     @State private var selectedPerformanceRange: PerformanceRange = .oneDay
+    @State private var showingDeleteSnapshotsConfirmation = false
 
     private var visibleSnapshots: [PortfolioSnapshot] {
         guard let cutoff = selectedPerformanceRange.startDate() else { return snapshots }
@@ -423,11 +424,37 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if !snapshots.isEmpty {
+                    Divider()
+                    Button(role: .destructive) {
+                        showingDeleteSnapshotsConfirmation = true
+                    } label: {
+                        Label("Delete all snapshots (\(snapshots.count))", systemImage: "trash")
+                            .font(.caption.weight(.medium))
+                    }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(17)
             .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
         }
+        .confirmationDialog("Delete all portfolio snapshots?", isPresented: $showingDeleteSnapshotsConfirmation, titleVisibility: .visible) {
+            Button("Delete all snapshots", role: .destructive) {
+                deleteAllSnapshots()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This permanently clears the performance history stored on this iPhone. Your holdings and transactions will not be affected.")
+        }
+    }
+
+    @MainActor
+    private func deleteAllSnapshots() {
+        let storedSnapshots = (try? modelContext.fetch(FetchDescriptor<PortfolioSnapshot>())) ?? []
+        for snapshot in storedSnapshots {
+            modelContext.delete(snapshot)
+        }
+        try? modelContext.save()
     }
 
     @MainActor
