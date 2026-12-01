@@ -4,6 +4,7 @@ struct MarketPriceService {
     struct Price: Sendable {
         let gbp: Double
         let sourceCurrency: String
+        let sourceName: String
     }
 
     enum PriceError: LocalizedError {
@@ -28,25 +29,95 @@ struct MarketPriceService {
         self.session = session
     }
 
+    static func isVanguardGlobalAllCap(_ symbol: String) -> Bool {
+        let normalized = symbol
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+            .replacingOccurrences(of: " ", with: "")
+        return [
+            "VAFTGAG",
+            "VAFTAG",
+            "VAFTA",
+            "GB00BD3RZ582",
+            "0P00018XAR"
+        ].contains(normalized)
+    }
+
     func priceInGBP(for symbol: String) async throws -> Price {
         let cleaned = symbol.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { throw PriceError.invalidSymbol }
 
-        let quote = try await fetchQuote(symbol: cleaned)
+        if Self.isVanguardGlobalAllCap(cleaned) {
+            let nav = try await fetchVanguardGlobalAllCapNAV()
+            return Price(gbp: nav, sourceCurrency: "GBP", sourceName: "Vanguard daily NAV")
+        }
+
+        let quote = try await fetchYahooQuote(symbol: cleaned)
         guard quote.price > 0 else { throw PriceError.noQuote }
 
         if quote.currency.uppercased() == "GBP" {
-            return Price(gbp: quote.price, sourceCurrency: quote.currency)
+            return Price(gbp: quote.price, sourceCurrency: quote.currency, sourceName: "Yahoo Finance")
         }
 
         let fxSymbol = quote.currency.uppercased() + "GBP=X"
-        let fx = try await fetchQuote(symbol: fxSymbol)
+        let fx = try await fetchYahooQuote(symbol: fxSymbol)
         guard fx.price > 0 else { throw PriceError.unsupportedCurrency(quote.currency) }
 
-        return Price(gbp: quote.price * fx.price, sourceCurrency: quote.currency)
+        return Price(gbp: quote.price * fx.price, sourceCurrency: quote.currency, sourceName: "Yahoo Finance")
     }
 
-    private func fetchQuote(symbol: String) async throws -> (price: Double, currency: String) {
+    // Vanguard's UK OEIC is not exchange-traded, so its published NAV is used
+    // instead of trying to request an intraday Yahoo Finance quote.
+    private func fetchVanguardGlobalAllCapNAV() async throws -> Double {
+        let urlString = "https://www.vanguard.co.uk/professional/product/fund/equity/8617/ftse-global-all-cap-index-fund-gbp-acc"
+        guard let url = URL(string: urlString) else { throw PriceError.invalidResponse }
+
+        var request = URLRequest(url: url)
+        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+        request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw PriceError.noQuote
+        }
+        guard let html = String(data: data, encoding: .utf8) else {
+            throw PriceError.invalidResponse
+        }
+
+        // Vanguard renders the published NAV in the Prices section. Strip markup
+        // before extracting the GBP amount so minor HTML tag changes are tolerated.
+        let withoutScripts = html.replacingOccurrences(
+            of: "(?is)<script[^>]*>.*?</script>",
+            with: " ",
+            options: .regularExpression
+        )
+        let text = withoutScripts
+            .replacingOccurrences(of: "(?s)<[^>]+>", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "&pound;|&#163;|&#xA3;", with: "£", options: .regularExpression)
+            .replacingOccurrences(of: "&nbsp;|&#160;", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+
+        guard let labelRange = text.range(of: "NAV Price (GBP)", options: [.caseInsensitive]) else {
+            throw PriceError.noQuote
+        }
+
+        let followingText = String(text[labelRange.upperBound...].prefix(240))
+        let pattern = "£\\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]+)?|[0-9]+(?:\\.[0-9]+)?)"
+        guard
+            let regex = try? NSRegularExpression(pattern: pattern),
+            let match = regex.firstMatch(in: followingText, range: NSRange(followingText.startIndex..., in: followingText)),
+            let valueRange = Range(match.range(at: 1), in: followingText)
+        else {
+            throw PriceError.noQuote
+        }
+
+        let value = followingText[valueRange].replacingOccurrences(of: ",", with: "")
+        guard let nav = Double(value), nav > 0 else { throw PriceError.invalidResponse }
+        return nav
+    }
+
+    private func fetchYahooQuote(symbol: String) async throws -> (price: Double, currency: String) {
         var components = URLComponents(string: "https://query1.finance.yahoo.com/v8/finance/chart/\(symbol.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? symbol)")
         components?.queryItems = [
             URLQueryItem(name: "range", value: "1d"),
