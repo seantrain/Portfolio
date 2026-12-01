@@ -30,6 +30,32 @@ private enum HoldingSort: String, CaseIterable, Identifiable {
     case profit = "Total profit"
     var id: String { rawValue }
 }
+private enum CashSort: String, CaseIterable, Identifiable {
+    case name = "Name", value = "Total value", interestRate = "Interest rate"
+    var id: String { rawValue }
+}
+private enum PropertySort: String, CaseIterable, Identifiable {
+    case name = "Name", value = "Total value"
+    var id: String { rawValue }
+}
+private enum HistoryRange: String, CaseIterable, Identifiable {
+    case hour = "1H", day = "1D", week = "1W", month = "1M", threeMonths = "3M", sixMonths = "6M", yearToDate = "YTD", year = "1Y", all = "All"
+    var id: String { rawValue }
+    func startDate(from now: Date) -> Date? {
+        let calendar = Calendar.current
+        switch self {
+        case .hour: return calendar.date(byAdding: .hour, value: -1, to: now)
+        case .day: return calendar.date(byAdding: .day, value: -1, to: now)
+        case .week: return calendar.date(byAdding: .day, value: -7, to: now)
+        case .month: return calendar.date(byAdding: .month, value: -1, to: now)
+        case .threeMonths: return calendar.date(byAdding: .month, value: -3, to: now)
+        case .sixMonths: return calendar.date(byAdding: .month, value: -6, to: now)
+        case .year: return calendar.date(byAdding: .year, value: -1, to: now)
+        case .yearToDate: return calendar.date(from: calendar.dateComponents([.year], from: now))
+        case .all: return nil
+        }
+    }
+}
 private struct PortfolioHistoryPoint: Identifiable {
     let date: Date
     let value: Double
@@ -38,17 +64,40 @@ private struct PortfolioHistoryPoint: Identifiable {
 private struct PortfolioHistoryChart: View {
     let title: String
     let points: [PortfolioHistoryPoint]
+    @State private var selectedRange: HistoryRange = .all
+    private var visiblePoints: [PortfolioHistoryPoint] {
+        guard let start = selectedRange.startDate(from: .now) else { return points }
+        return points.filter { $0.date >= start }
+    }
+    private var yDomain: ClosedRange<Double> {
+        let values = visiblePoints.map(\.value)
+        guard let minimum = values.min(), let maximum = values.max() else { return 0...1 }
+        let padding = max((maximum - minimum) * 0.12, abs(maximum) * 0.001, 1)
+        return (minimum - padding)...(maximum + padding)
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.title3.bold())
-            if points.count > 1 {
-                Chart(points) { point in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(HistoryRange.allCases) { range in
+                        Button { selectedRange = range } label: {
+                            Text(range.rawValue).font(.caption.weight(.semibold))
+                                .padding(.horizontal, 11).padding(.vertical, 7)
+                                .foregroundStyle(selectedRange == range ? Color.white : Color.primary)
+                                .background(selectedRange == range ? Color.accentColor : Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+            if visiblePoints.count > 1 {
+                Chart(visiblePoints) { point in
                     AreaMark(x: .value("Date", point.date), y: .value("Value", point.value))
                         .foregroundStyle(Color.accentColor.opacity(0.13))
                     LineMark(x: .value("Date", point.date), y: .value("Value", point.value))
-                        .foregroundStyle(Color.accentColor)
-                        .lineStyle(StrokeStyle(lineWidth: 2.5))
+                        .foregroundStyle(Color.accentColor).lineStyle(StrokeStyle(lineWidth: 2.5))
                 }
+                .chartYScale(domain: yDomain)
                 .chartYAxis {
                     AxisMarks(position: .leading) {
                         AxisValueLabel(format: .currency(code: "GBP").precision(.fractionLength(0)))
@@ -56,8 +105,8 @@ private struct PortfolioHistoryChart: View {
                 }
                 .frame(height: 190)
             } else {
-                Text("History will appear as snapshots are recorded.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                Text(visiblePoints.isEmpty ? "No snapshots in this period." : "History will appear as snapshots are recorded.")
+                    .font(.subheadline).foregroundStyle(.secondary).frame(height: 190, alignment: .center)
             }
         }
         .padding(17)
@@ -110,8 +159,11 @@ struct ContentView: View {
     @Query private var cashAccounts: [CashAccount]
     @Query private var properties: [PropertyAsset]
     @Query(sort: \PortfolioSnapshot.capturedAt) private var snapshots: [PortfolioSnapshot]
+    @Environment(\.scenePhase) private var scenePhase
     @State private var isRefreshing = false
     @State private var selectedTab: PortfolioTab = .overview
+    @State private var isLocked = false
+    @AppStorage("portfolioAppLockEnabled") private var appLockEnabled = false
     @AppStorage("portfolioAppearance") private var appearance = "system"
     @AppStorage("portfolioTabOrder") private var tabOrderStorage = PortfolioTab.defaultOrder.joined(separator: "|")
     @AppStorage("portfolioSnapshotSchemaVersion") private var snapshotSchemaVersion = 1
@@ -126,52 +178,75 @@ struct ContentView: View {
     private var totalValue: Double { investmentValue + cashValue + propertyEquity }
 
     var body: some View {
-        tabContent(for: selectedTab)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 0) {
-                    Rectangle()
-                        .fill(Color(uiColor: .separator).opacity(0.35))
-                        .frame(height: 0.5)
-                    HStack(spacing: 0) {
-                        ForEach(orderedTabs) { tab in
-                            Button {
-                                selectedTab = tab
-                            } label: {
-                                VStack(spacing: 4) {
-                                    Image(systemName: tab.symbol)
-                                        .font(.system(size: 18, weight: selectedTab == tab ? .semibold : .regular))
-                                        .frame(height: 21)
-                                    Text(tab.rawValue)
-                                        .font(.system(size: 9, weight: selectedTab == tab ? .semibold : .medium))
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.65)
-                                        .frame(maxWidth: .infinity)
+        ZStack {
+            tabContent(for: selectedTab)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    VStack(spacing: 0) {
+                        Rectangle().fill(Color(uiColor: .separator).opacity(0.35)).frame(height: 0.5)
+                        HStack(spacing: 0) {
+                            ForEach(orderedTabs) { tab in
+                                Button { selectedTab = tab } label: {
+                                    VStack(spacing: 4) {
+                                        Image(systemName: tab.symbol)
+                                            .font(.system(size: 18, weight: selectedTab == tab ? .semibold : .regular))
+                                            .frame(height: 21)
+                                        Text(tab.rawValue)
+                                            .font(.system(size: 9, weight: selectedTab == tab ? .semibold : .medium))
+                                            .lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth: .infinity)
+                                    }
+                                    .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.secondary)
+                                    .frame(maxWidth: .infinity).contentShape(Rectangle())
                                 }
-                                .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.secondary)
-                                .frame(maxWidth: .infinity)
-                                .contentShape(Rectangle())
+                                .buttonStyle(.plain).accessibilityLabel(tab.rawValue)
+                                .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(tab.rawValue)
-                            .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
                         }
+                        .padding(.horizontal, 4).padding(.top, 8).padding(.bottom, 4)
                     }
-                    .padding(.horizontal, 4)
-                    .padding(.top, 8)
-                    .padding(.bottom, 4)
+                    .background(.regularMaterial)
                 }
-                .background(.regularMaterial)
+                .tint(.accentColor)
+                .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
+            if appLockEnabled && isLocked {
+                PortfolioLockView(onUnlock: authenticate).transition(.opacity).zIndex(10)
             }
-            .tint(.accentColor)
-            .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
-            .task {
-                resetSnapshotHistoryIfNeeded()
-                await refreshPrices()
-                while !Task.isCancelled {
-                    try? await Task.sleep(nanoseconds: 900_000_000_000)
-                    if !Task.isCancelled { await refreshPrices() }
-                }
+        }
+        .onAppear {
+            if appLockEnabled { isLocked = true; authenticate() }
+        }
+        .onChange(of: appLockEnabled) { _, enabled in
+            isLocked = enabled
+            if enabled { authenticate() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if appLockEnabled {
+                if phase != .active { isLocked = true }
+                else { authenticate() }
             }
+        }
+        .task {
+            resetSnapshotHistoryIfNeeded()
+            await refreshPrices()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 900_000_000_000)
+                if !Task.isCancelled { await refreshPrices() }
+            }
+        }
+    }
+
+    private func authenticate() {
+        guard appLockEnabled else { isLocked = false; return }
+        let context = LAContext()
+        var policyError: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &policyError) else {
+            isLocked = true
+            return
+        }
+        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock your portfolio") { success, _ in
+            DispatchQueue.main.async {
+                if success { isLocked = false }
+            }
+        }
     }
 
     @ViewBuilder
@@ -271,6 +346,25 @@ struct ContentView: View {
     }
 }
 
+private struct PortfolioLockView: View {
+    let onUnlock: () -> Void
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "lock.fill").font(.system(size: 42)).foregroundStyle(.tint)
+            Text("Portfolio locked").font(.title2.bold())
+            Text("Authenticate to view your financial information.")
+                .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button(action: onUnlock) {
+                Label("Unlock with Face ID or passcode", systemImage: "faceid")
+                    .font(.headline).frame(maxWidth: .infinity).padding()
+                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14)).foregroundStyle(.white)
+            }
+        }
+        .padding(30).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.regularMaterial).ignoresSafeArea()
+    }
+}
+
 private struct OverviewTabView: View {
     let holdings: [Holding]
     let cashAccounts: [CashAccount]
@@ -358,6 +452,7 @@ private struct SettingsView: View {
     @Query private var snapshots: [PortfolioSnapshot]
     @AppStorage("portfolioAppearance") private var appearance = "system"
     @AppStorage("portfolioTabOrder") private var tabOrderStorage = PortfolioTab.defaultOrder.joined(separator: "|")
+    @AppStorage("portfolioAppLockEnabled") private var appLockEnabled = false
     @State private var editableTabOrder = PortfolioTab.defaultOrder
     @State private var showingDeleteConfirmation = false
     var body: some View {
@@ -369,6 +464,11 @@ private struct SettingsView: View {
                         Text("Light").tag("light")
                         Text("Dark").tag("dark")
                     }.pickerStyle(.segmented)
+                }
+                Section("Security") {
+                    Toggle("Require Face ID or passcode", isOn: $appLockEnabled)
+                    Text("The app locks whenever it is closed or moved to the background. Your iPhone passcode is used if Face ID is unavailable.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section {
                     ForEach(editableTabOrder, id: \.self) { tab in
@@ -646,12 +746,14 @@ private struct CashTabView: View {
     let accounts: [CashAccount]
     let snapshots: [PortfolioSnapshot]
     @State private var showingAdd = false
-    @State private var sort: HoldingSort = .value
+    @State private var sort: CashSort = .value
     private var total: Double { accounts.reduce(0) { $0 + $1.balance } }
     private var sorted: [CashAccount] {
         switch sort {
         case .name: return accounts.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        default: return accounts.sorted { $0.balance > $1.balance }
+        case .value: return accounts.sorted { $0.balance > $1.balance }
+        case .interestRate:
+            return accounts.sorted { ($0.interestRate ?? -Double.infinity) > ($1.interestRate ?? -Double.infinity) }
         }
     }
     var body: some View {
@@ -670,10 +772,7 @@ private struct CashTabView: View {
                 }
                 Section("Accounts") {
                     Picker("Sort by", selection: $sort) {
-                        Text("Name").tag(HoldingSort.name)
-                        Text("Total value").tag(HoldingSort.value)
-                        Text("Percentage gain").tag(HoldingSort.percentageGain).disabled(true)
-                        Text("Total profit").tag(HoldingSort.profit).disabled(true)
+                        ForEach(CashSort.allCases) { option in Text(option.rawValue).tag(option) }
                     }
                     ForEach(sorted) { account in
                         NavigationLink { CashAccountDetailView(account: account) } label: {
@@ -682,8 +781,8 @@ private struct CashTabView: View {
                                     Text(account.name).font(.subheadline.weight(.semibold))
                                     Text(account.accountType).font(.caption).foregroundStyle(.secondary)
                                     HStack(spacing: 8) {
-                                        if let rate = account.interestRate { Text(String(format: "%.2f%% AER", rate)) }
-                                        if let maturity = account.maturityDate { Text("Matures \(maturity.formatted(date: .abbreviated, time: .omitted))") }
+                                        if account.accountType != "Premium Bonds", let rate = account.interestRate { Text(String(format: "%.2f%% AER", rate)) }
+                                        if account.accountType != "Premium Bonds", account.accountType != "Current account", let maturity = account.maturityDate { Text("Matures \(maturity.formatted(date: .abbreviated, time: .omitted))") }
                                     }.font(.caption2).foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -716,7 +815,7 @@ private struct CashAccountDetailView: View {
                 if let rate = account.interestRate {
                     LabeledContent("Interest rate", value: rate.formatted(.number.precision(.fractionLength(2))) + "%")
                 }
-                if let maturity = account.maturityDate {
+                if account.accountType != "Premium Bonds", account.accountType != "Current account", let maturity = account.maturityDate {
                     LabeledContent("Maturity date", value: maturity.formatted(date: .long, time: .omitted))
                 }
             }
@@ -763,8 +862,9 @@ private struct CashAccountFormView: View {
                     TextField("Interest rate (% AER)", text: $interestRate).keyboardType(.decimalPad)
                         .onChange(of: accountType) { _, newValue in
                             if newValue == "Premium Bonds" { interestRate = "" }
+                            if newValue == "Current account" || newValue == "Premium Bonds" { hasMaturityDate = false }
                         }
-                    if accountType != "Premium Bonds" {
+                    if accountType != "Premium Bonds", accountType != "Current account" {
                         Toggle("Has a maturity date", isOn: $hasMaturityDate)
                         if hasMaturityDate {
                             DatePicker("Maturity date", selection: $maturityDate, displayedComponents: .date)
@@ -788,13 +888,13 @@ private struct CashAccountFormView: View {
             account.balance = amount
             account.accountType = accountType
             account.interestRate = accountType == "Premium Bonds" || interestRate.isEmpty ? nil : Double(interestRate)
-            account.maturityDate = hasMaturityDate && accountType != "Premium Bonds" ? maturityDate : nil
+            account.maturityDate = hasMaturityDate && accountType != "Premium Bonds" && accountType != "Current account" ? maturityDate : nil
             account.updatedAt = .now
         } else {
             modelContext.insert(CashAccount(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
                 balance: amount, accountType: accountType,
                 interestRate: accountType == "Premium Bonds" || interestRate.isEmpty ? nil : Double(interestRate),
-                maturityDate: hasMaturityDate && accountType != "Premium Bonds" ? maturityDate : nil))
+                maturityDate: hasMaturityDate && accountType != "Premium Bonds" && accountType != "Current account" ? maturityDate : nil))
         }
         dismiss()
     }
@@ -804,14 +904,14 @@ private struct PropertyTabView: View {
     let properties: [PropertyAsset]
     let snapshots: [PortfolioSnapshot]
     @State private var showingAdd = false
-    @State private var sort: HoldingSort = .value
+    @State private var sort: PropertySort = .value
     private var totalValue: Double { properties.reduce(0) { $0 + $1.currentValue } }
     private var totalDebt: Double { properties.filter { $0.category == "Property" }.reduce(0) { $0 + $1.mortgageBalance } }
     private var totalEquity: Double { properties.reduce(0) { $0 + $1.equity } }
     private var sorted: [PropertyAsset] {
         switch sort {
         case .name: return properties.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        default: return properties.sorted { $0.equity > $1.equity }
+        case .value: return properties.sorted { $0.equity > $1.equity }
         }
     }
     var body: some View {
@@ -835,10 +935,7 @@ private struct PropertyTabView: View {
                 }
                 Section("Assets") {
                     Picker("Sort by", selection: $sort) {
-                        Text("Name").tag(HoldingSort.name)
-                        Text("Total value").tag(HoldingSort.value)
-                        Text("Percentage gain").tag(HoldingSort.percentageGain).disabled(true)
-                        Text("Total profit").tag(HoldingSort.profit).disabled(true)
+                        ForEach(PropertySort.allCases) { option in Text(option.rawValue).tag(option) }
                     }
                     if sorted.isEmpty {
                         ContentUnavailableView("No assets", systemImage: "house",
