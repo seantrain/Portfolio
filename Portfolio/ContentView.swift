@@ -56,8 +56,6 @@ struct ContentView: View {
     @State private var showingAddHolding = false
     @State private var showingTrading212Import = false
     @State private var isRefreshingPrices = false
-    @State private var priceRefreshMessage = "Market prices have not been refreshed yet."
-    @State private var lastPriceRefresh: Date?
     @State private var selectedPerformanceRange: PerformanceRange = .oneDay
     @State private var showingDeleteSnapshotsConfirmation = false
 
@@ -81,7 +79,6 @@ struct ContentView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     portfolioSummary
-                    dailyMovementCard
                     allocationSection
                     performanceSection
                     holdingsSection
@@ -89,6 +86,9 @@ struct ContentView: View {
                 .padding(.horizontal, 18)
                 .padding(.top, 12)
                 .padding(.bottom, 32)
+            }
+            .refreshable {
+                await refreshMarketPrices()
             }
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Portfolio")
@@ -185,48 +185,6 @@ struct ContentView: View {
         }
     }
 
-    private var dailyMovementCard: some View {
-        HStack(spacing: 13) {
-            Image(systemName: "arrow.triangle.2.circlepath")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-                .frame(width: 42, height: 42)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 13))
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Market prices")
-                    .font(.subheadline.weight(.semibold))
-                Text(priceRefreshMessage)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let lastPriceRefresh {
-                    Text("Last checked: " + lastPriceRefresh.formatted(date: .omitted, time: .shortened))
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            Spacer(minLength: 4)
-            Button {
-                Task { await refreshMarketPrices() }
-            } label: {
-                if isRefreshingPrices {
-                    ProgressView()
-                        .frame(width: 34, height: 34)
-                } else {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.headline)
-                        .frame(width: 34, height: 34)
-                }
-            }
-            .buttonStyle(.bordered)
-            .disabled(isRefreshingPrices)
-            .accessibilityLabel("Refresh market prices")
-        }
-        .padding(15)
-        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
-    }
-
     @MainActor
     private func refreshMarketPrices() async {
         guard !isRefreshingPrices else { return }
@@ -234,9 +192,6 @@ struct ContentView: View {
             ["Stocks", "ETFs", "Index funds", "Crypto"].contains($0.assetType)
         }
         guard !eligibleHoldings.isEmpty else {
-            priceRefreshMessage = holdings.isEmpty
-                ? "Add a stock, ETF, index fund or crypto holding to fetch prices."
-                : "Cash and other assets keep their manually entered values."
             recordPortfolioSnapshot()
             return
         }
@@ -245,35 +200,18 @@ struct ContentView: View {
         defer { isRefreshingPrices = false }
 
         let service = MarketPriceService()
-        var updated = 0
-        var updatedVanguardFund = false
-        var failures: [String] = []
-
         for holding in eligibleHoldings {
             do {
                 let quote = try await service.priceInGBP(for: holding.symbol)
                 holding.currentPrice = quote.gbp
                 holding.currency = "GBP"
                 holding.updatedAt = .now
-                updated += 1
-                if quote.sourceName == "Vanguard daily NAV" {
-                    updatedVanguardFund = true
-                }
             } catch {
-                failures.append(holding.symbol)
+                // Keep the last known price if an individual quote cannot be fetched.
             }
         }
 
-        lastPriceRefresh = .now
         recordPortfolioSnapshot()
-        let navNote = updatedVanguardFund ? " Vanguard Global All Cap is priced using its published daily NAV." : ""
-        if failures.isEmpty {
-            priceRefreshMessage = "Updated \(updated) holding\(updated == 1 ? "" : "s") in GBP." + navNote
-        } else if updated == 0 {
-            priceRefreshMessage = "No prices updated. Check ticker formats and internet access."
-        } else {
-            priceRefreshMessage = "Updated \(updated); couldn't fetch: \(failures.joined(separator: ", "))." + navNote
-        }
     }
 
     private var allocationSection: some View {
