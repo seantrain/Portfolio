@@ -72,7 +72,7 @@ private struct PortfolioHistoryChart: View {
     private var yDomain: ClosedRange<Double> {
         let values = visiblePoints.map(\.value)
         guard let minimum = values.min(), let maximum = values.max() else { return 0...1 }
-        let padding = max((maximum - minimum) * 0.12, abs(maximum) * 0.001, 1)
+        let padding = max(max((maximum - minimum) * 0.12, abs(maximum) * 0.001), 1)
         return (minimum - padding)...(maximum + padding)
     }
     var body: some View {
