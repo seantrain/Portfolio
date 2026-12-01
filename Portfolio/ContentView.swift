@@ -626,9 +626,6 @@ private struct CashTabView: View {
         default: return accounts.sorted { $0.balance > $1.balance }
         }
     }
-    private var historyPoints: [PortfolioHistoryPoint] {
-        snapshots.compactMap { $0.cashValue.map { PortfolioHistoryPoint(date: $0 == 0 ? Date.distantPast : $0 == nil ? Date.distantPast : Date.distantPast, value: $0) } }
-    }
     var body: some View {
         NavigationStack {
             List {
