@@ -3,14 +3,15 @@ import SwiftData
 import Charts
 import WidgetKit
 
-private enum PortfolioTab: String, CaseIterable {
+private enum PortfolioTab: String, CaseIterable, Identifiable {
     case overview = "Overview"
     case stocks = "Stocks"
     case stocksISA = "Stocks ISA"
     case cash = "Cash"
     case crypto = "Crypto"
     case property = "Property"
-
+    var id: String { rawValue }
+    static let defaultOrder = ["Overview", "Stocks", "Stocks ISA", "Cash", "Crypto", "Property"]
     var symbol: String {
         switch self {
         case .overview: return "chart.pie.fill"
@@ -20,6 +21,47 @@ private enum PortfolioTab: String, CaseIterable {
         case .crypto: return "bitcoinsign.circle"
         case .property: return "house"
         }
+    }
+}
+private enum HoldingSort: String, CaseIterable, Identifiable {
+    case name = "Name"
+    case value = "Total value"
+    case percentageGain = "Percentage gain"
+    case profit = "Total profit"
+    var id: String { rawValue }
+}
+private struct PortfolioHistoryPoint: Identifiable {
+    let date: Date
+    let value: Double
+    var id: Date { date }
+}
+private struct PortfolioHistoryChart: View {
+    let title: String
+    let points: [PortfolioHistoryPoint]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.title3.bold())
+            if points.count > 1 {
+                Chart(points) { point in
+                    AreaMark(x: .value("Date", point.date), y: .value("Value", point.value))
+                        .foregroundStyle(Color.accentColor.opacity(0.13))
+                    LineMark(x: .value("Date", point.date), y: .value("Value", point.value))
+                        .foregroundStyle(Color.accentColor)
+                        .lineStyle(StrokeStyle(lineWidth: 2.5))
+                }
+                .chartYAxis {
+                    AxisMarks(position: .leading) {
+                        AxisValueLabel(format: .currency(code: "GBP").precision(.fractionLength(0)))
+                    }
+                }
+                .frame(height: 190)
+            } else {
+                Text("History will appear as snapshots are recorded.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .padding(17)
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
     }
 }
 
@@ -70,6 +112,12 @@ struct ContentView: View {
     @Query(sort: \PortfolioSnapshot.capturedAt) private var snapshots: [PortfolioSnapshot]
     @State private var isRefreshing = false
     @AppStorage("portfolioAppearance") private var appearance = "system"
+    @AppStorage("portfolioTabOrder") private var tabOrderStorage = PortfolioTab.defaultOrder.joined(separator: "|")
+    @AppStorage("portfolioSnapshotSchemaVersion") private var snapshotSchemaVersion = 1
+    private var orderedTabs: [PortfolioTab] {
+        let stored = tabOrderStorage.split(separator: "|").compactMap { PortfolioTab(rawValue: String($0)) }
+        return stored + PortfolioTab.allCases.filter { !stored.contains($0) }
+    }
 
     private var investmentValue: Double { holdings.reduce(0) { $0 + $1.marketValue } }
     private var cashValue: Double { cashAccounts.reduce(0) { $0 + $1.balance } }
@@ -78,39 +126,55 @@ struct ContentView: View {
 
     var body: some View {
         TabView {
-            OverviewTabView(holdings: holdings, cashAccounts: cashAccounts,
-                            properties: properties, snapshots: snapshots,
-                            totalValue: totalValue, isRefreshing: isRefreshing,
-                            refreshAction: { await refreshPrices() })
-                .tabItem { Label("Overview", systemImage: PortfolioTab.overview.symbol) }
-
-            HoldingSectionView(title: "Stocks", account: "Stocks GIA", holdings: holdings,
-                               allowImport: true, accountType: "Stocks GIA")
-                .tabItem { Label("Stocks", systemImage: PortfolioTab.stocks.symbol) }
-
-            HoldingSectionView(title: "Stocks ISA", account: "Stocks ISA", holdings: holdings,
-                               allowImport: true, accountType: "Stocks ISA")
-                .tabItem { Label("Stocks ISA", systemImage: PortfolioTab.stocksISA.symbol) }
-
-            CashTabView(accounts: cashAccounts)
-                .tabItem { Label("Cash", systemImage: PortfolioTab.cash.symbol) }
-
-            HoldingSectionView(title: "Crypto", account: "Crypto", holdings: holdings,
-                               allowImport: false, accountType: "Crypto")
-                .tabItem { Label("Crypto", systemImage: PortfolioTab.crypto.symbol) }
-
-            PropertyTabView(properties: properties)
-                .tabItem { Label("Property", systemImage: PortfolioTab.property.symbol) }
+            ForEach(orderedTabs) { tab in tabContent(for: tab) }
         }
         .tint(.accentColor)
         .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
         .task {
+            resetSnapshotHistoryIfNeeded()
             await refreshPrices()
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 900_000_000_000)
                 if !Task.isCancelled { await refreshPrices() }
             }
         }
+    }
+
+    @ViewBuilder
+    private func tabContent(for tab: PortfolioTab) -> some View {
+        switch tab {
+        case .overview:
+            OverviewTabView(holdings: holdings, cashAccounts: cashAccounts, properties: properties,
+                            snapshots: snapshots, totalValue: totalValue, isRefreshing: isRefreshing,
+                            refreshAction: { await refreshPrices() })
+                .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }
+        case .stocks:
+            HoldingSectionView(title: tab.rawValue, account: "Stocks GIA", holdings: holdings,
+                               snapshots: snapshots, allowImport: true, accountType: "Stocks GIA")
+                .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }
+        case .stocksISA:
+            HoldingSectionView(title: tab.rawValue, account: "Stocks ISA", holdings: holdings,
+                               snapshots: snapshots, allowImport: true, accountType: "Stocks ISA")
+                .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }
+        case .cash:
+            CashTabView(accounts: cashAccounts, snapshots: snapshots)
+                .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }
+        case .crypto:
+            HoldingSectionView(title: tab.rawValue, account: "Crypto", holdings: holdings,
+                               snapshots: snapshots, allowImport: false, accountType: "Crypto")
+                .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }
+        case .property:
+            PropertyTabView(properties: properties, snapshots: snapshots)
+                .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }
+        }
+    }
+
+    @MainActor
+    private func resetSnapshotHistoryIfNeeded() {
+        guard snapshotSchemaVersion < 2 else { return }
+        for snapshot in snapshots { modelContext.delete(snapshot) }
+        try? modelContext.save()
+        snapshotSchemaVersion = 2
     }
 
     @MainActor
@@ -139,25 +203,35 @@ struct ContentView: View {
 
     @MainActor
     private func recordSnapshot() {
-        let total = totalValue
+        let stocks = holdings.filter { $0.assetType != "Crypto" && $0.accountType != "Stocks ISA" }.reduce(0) { $0 + $1.marketValue }
+        let isa = holdings.filter { $0.accountType == "Stocks ISA" && $0.assetType != "Crypto" }.reduce(0) { $0 + $1.marketValue }
+        let cash = cashAccounts.reduce(0) { $0 + $1.balance }
+        let crypto = holdings.filter { $0.assetType == "Crypto" }.reduce(0) { $0 + $1.marketValue }
+        let property = properties.reduce(0) { $0 + $1.equity }
+        let total = stocks + isa + cash + crypto + property
         guard total > 0 else { return }
         let now = Date.now
-        var descriptor = FetchDescriptor<PortfolioSnapshot>(
-            sortBy: [SortDescriptor(\PortfolioSnapshot.capturedAt, order: .reverse)]
-        )
+        var descriptor = FetchDescriptor<PortfolioSnapshot>(sortBy: [SortDescriptor(\\PortfolioSnapshot.capturedAt, order: .reverse)])
         descriptor.fetchLimit = 1
         if let latest = try? modelContext.fetch(descriptor).first,
            now.timeIntervalSince(latest.capturedAt) < 15 * 60 {
             latest.capturedAt = now
             latest.totalValue = total
+            latest.stocksValue = stocks
+            latest.stocksISAValue = isa
+            latest.cashValue = cash
+            latest.cryptoValue = crypto
+            latest.propertyValue = property
+            latest.totalCostBasis = holdings.reduce(0) { $0 + $1.costBasis }
         } else {
             modelContext.insert(PortfolioSnapshot(capturedAt: now, totalValue: total,
-                                                  totalCostBasis: holdings.reduce(0) { $0 + $1.costBasis }))
+                totalCostBasis: holdings.reduce(0) { $0 + $1.costBasis },
+                stocksValue: stocks, stocksISAValue: isa, cashValue: cash,
+                cryptoValue: crypto, propertyValue: property))
         }
         try? modelContext.save()
-
         let history = (try? modelContext.fetch(FetchDescriptor<PortfolioSnapshot>(
-            sortBy: [SortDescriptor(\PortfolioSnapshot.capturedAt)]
+            sortBy: [SortDescriptor(\\PortfolioSnapshot.capturedAt)]
         ))) ?? []
         let baselineDate = now.addingTimeInterval(-23 * 60 * 60)
         let baseline = history.last { $0.capturedAt <= baselineDate }
@@ -178,38 +252,31 @@ private struct OverviewTabView: View {
     let isRefreshing: Bool
     let refreshAction: () async -> Void
     @State private var showingSettings = false
-
-    private var stocks: Double {
-        holdings.filter { $0.assetType != "Crypto" && $0.accountType != "Stocks ISA" }
-            .reduce(0) { $0 + $1.marketValue }
-    }
-    private var isa: Double {
-        holdings.filter { $0.accountType == "Stocks ISA" }.reduce(0) { $0 + $1.marketValue }
-    }
-    private var crypto: Double {
-        holdings.filter { $0.assetType == "Crypto" }.reduce(0) { $0 + $1.marketValue }
-    }
+    private var stocks: Double { holdings.filter { $0.assetType != "Crypto" && $0.accountType != "Stocks ISA" }.reduce(0) { $0 + $1.marketValue } }
+    private var isa: Double { holdings.filter { $0.accountType == "Stocks ISA" && $0.assetType != "Crypto" }.reduce(0) { $0 + $1.marketValue } }
+    private var crypto: Double { holdings.filter { $0.assetType == "Crypto" }.reduce(0) { $0 + $1.marketValue } }
     private var cash: Double { cashAccounts.reduce(0) { $0 + $1.balance } }
     private var equity: Double { properties.reduce(0) { $0 + $1.equity } }
-
+    private var historyPoints: [PortfolioHistoryPoint] {
+        snapshots.compactMap { point in
+            guard let stocks = point.stocksValue, let isa = point.stocksISAValue,
+                  let cash = point.cashValue, let crypto = point.cryptoValue,
+                  let property = point.propertyValue else { return nil }
+            return PortfolioHistoryPoint(date: point.capturedAt, value: stocks + isa + cash + crypto + property)
+        }
+    }
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("TOTAL NET WORTH")
-                            .font(.caption.weight(.bold)).tracking(1.1)
-                            .foregroundStyle(.secondary)
+                        Text("TOTAL NET WORTH").font(.caption.weight(.bold)).tracking(1.1).foregroundStyle(.secondary)
                         Text(totalValue, format: .currency(code: "GBP"))
-                            .font(.system(size: 38, weight: .bold, design: .rounded))
-                            .minimumScaleFactor(0.65).lineLimit(1)
-                        Text("Combined value across all six portfolio areas")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.system(size: 38, weight: .bold, design: .rounded)).minimumScaleFactor(0.65).lineLimit(1)
+                        Text("Combined value across all six portfolio areas").font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(uiColor: .secondarySystemBackground),
-                                in: RoundedRectangle(cornerRadius: 22))
-
+                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
                     VStack(alignment: .leading, spacing: 14) {
                         Text("Portfolio breakdown").font(.title3.bold())
                         breakdownRow("Stocks · GIA", value: stocks, total: totalValue, icon: "chart.line.uptrend.xyaxis")
@@ -218,34 +285,8 @@ private struct OverviewTabView: View {
                         breakdownRow("Crypto", value: crypto, total: totalValue, icon: "bitcoinsign.circle")
                         breakdownRow("Property & valuables", value: equity, total: totalValue, icon: "house")
                     }
-                    .padding(17).background(Color(uiColor: .secondarySystemBackground),
-                                            in: RoundedRectangle(cornerRadius: 20))
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Portfolio history").font(.title3.bold())
-                        if snapshots.count > 1 {
-                            Chart(snapshots) { point in
-                                AreaMark(x: .value("Date", point.capturedAt),
-                                         y: .value("Value", point.totalValue))
-                                    .foregroundStyle(Color.accentColor.opacity(0.13))
-                                LineMark(x: .value("Date", point.capturedAt),
-                                         y: .value("Value", point.totalValue))
-                                    .foregroundStyle(Color.accentColor)
-                                    .lineStyle(StrokeStyle(lineWidth: 2.5))
-                            }
-                            .chartYAxis {
-                                AxisMarks(position: .leading) {
-                                    AxisValueLabel(format: .currency(code: "GBP").precision(.fractionLength(0)))
-                                }
-                            }
-                            .frame(height: 190)
-                        } else {
-                            Text("History will appear as portfolio snapshots are recorded.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(17).background(Color(uiColor: .secondarySystemBackground),
-                                            in: RoundedRectangle(cornerRadius: 20))
+                    .padding(17).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
+                    PortfolioHistoryChart(title: "Overall portfolio history", points: historyPoints)
                 }
                 .padding(18)
             }
@@ -253,10 +294,8 @@ private struct OverviewTabView: View {
             .navigationTitle("Overview")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingSettings = true } label: {
-                        Image(systemName: "gearshape")
-                    }
-                    .accessibilityLabel("Settings")
+                    Button { showingSettings = true } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel("Settings")
                 }
                 ToolbarItem(placement: .topBarLeading) {
                     if isRefreshing { ProgressView().controlSize(.small) }
@@ -266,7 +305,6 @@ private struct OverviewTabView: View {
             .sheet(isPresented: $showingSettings) { SettingsView() }
         }
     }
-
     private func breakdownRow(_ title: String, value: Double, total: Double, icon: String) -> some View {
         VStack(spacing: 7) {
             HStack {
@@ -279,8 +317,7 @@ private struct OverviewTabView: View {
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color(uiColor: .tertiarySystemFill))
-                    Capsule().fill(Color.accentColor)
-                        .frame(width: proxy.size.width * (total > 0 ? max(0, min(1, value / total)) : 0))
+                    Capsule().fill(Color.accentColor).frame(width: proxy.size.width * (total > 0 ? max(0, min(1, value / total)) : 0))
                 }
             }.frame(height: 6)
         }
@@ -292,8 +329,9 @@ private struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Query private var snapshots: [PortfolioSnapshot]
     @AppStorage("portfolioAppearance") private var appearance = "system"
+    @AppStorage("portfolioTabOrder") private var tabOrderStorage = PortfolioTab.defaultOrder.joined(separator: "|")
+    @State private var editableTabOrder = PortfolioTab.defaultOrder
     @State private var showingDeleteConfirmation = false
-
     var body: some View {
         NavigationStack {
             Form {
@@ -302,27 +340,39 @@ private struct SettingsView: View {
                         Text("System").tag("system")
                         Text("Light").tag("light")
                         Text("Dark").tag("dark")
+                    }.pickerStyle(.segmented)
+                }
+                Section {
+                    ForEach(editableTabOrder, id: \.self) { tab in
+                        HStack {
+                            Image(systemName: PortfolioTab(rawValue: tab)?.symbol ?? "circle").foregroundStyle(.secondary)
+                            Text(tab)
+                        }
                     }
-                    .pickerStyle(.segmented)
+                    .onMove { source, destination in
+                        editableTabOrder.move(fromOffsets: source, toOffset: destination)
+                        tabOrderStorage = editableTabOrder.joined(separator: "|")
+                    }
+                } header: {
+                    Text("Tab order")
+                } footer: {
+                    Text("Tap Edit, then drag tabs into your preferred order. Overview can be moved too.")
                 }
                 Section("Portfolio history") {
                     LabeledContent("Saved snapshots", value: snapshots.count.formatted())
-                    Button("Delete snapshot history", role: .destructive) {
-                        showingDeleteConfirmation = true
-                    }
-                    .disabled(snapshots.isEmpty)
-                }
-                Section {
-                    Text("Deleting snapshots only removes the portfolio history chart data. Holdings, transactions, cash accounts and assets are retained.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    Button("Delete snapshot history", role: .destructive) { showingDeleteConfirmation = true }
+                        .disabled(snapshots.isEmpty)
                 }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
+                ToolbarItem(placement: .topBarLeading) { EditButton() }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .onAppear {
+                let stored = tabOrderStorage.split(separator: "|").map(String.init)
+                editableTabOrder = stored.count == PortfolioTab.allCases.count ? stored : PortfolioTab.defaultOrder
             }
             .confirmationDialog("Delete all snapshot history?", isPresented: $showingDeleteConfirmation,
                                 titleVisibility: .visible) {
@@ -337,72 +387,84 @@ private struct SettingsView: View {
         }
     }
 }
-
 private struct HoldingSectionView: View {
     let title: String
     let account: String
     let holdings: [Holding]
+    let snapshots: [PortfolioSnapshot]
     let allowImport: Bool
     let accountType: String
     @State private var showingAdd = false
     @State private var showingImport = false
-
+    @State private var sort: HoldingSort = .value
     private var filtered: [Holding] {
         if account == "Crypto" { return holdings.filter { $0.assetType == "Crypto" } }
         if account == "Stocks ISA" { return holdings.filter { $0.accountType == "Stocks ISA" && $0.assetType != "Crypto" } }
         return holdings.filter { $0.accountType != "Stocks ISA" && $0.assetType != "Crypto" }
     }
+    private var sorted: [Holding] {
+        switch sort {
+        case .name: return filtered.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        case .value: return filtered.sorted { $0.marketValue > $1.marketValue }
+        case .percentageGain: return filtered.sorted { $0.profitLossPercentage > $1.profitLossPercentage }
+        case .profit: return filtered.sorted { $0.profitLoss > $1.profitLoss }
+        }
+    }
     private var total: Double { filtered.reduce(0) { $0 + $1.marketValue } }
-
+    private var historyValue: (PortfolioSnapshot) -> Double? {
+        account == "Crypto" ? { $0.cryptoValue } : (account == "Stocks ISA" ? { $0.stocksISAValue } : { $0.stocksValue })
+    }
+    private var historyPoints: [PortfolioHistoryPoint] {
+        snapshots.compactMap { snapshot in historyValue(snapshot).map { PortfolioHistoryPoint(date: snapshot.capturedAt, value: $0) } }
+    }
     var body: some View {
         NavigationStack {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(total, format: .currency(code: "GBP"))
-                            .font(.system(size: 30, weight: .bold, design: .rounded))
+                        Text(total, format: .currency(code: "GBP")).font(.system(size: 30, weight: .bold, design: .rounded))
                         Text("\(filtered.count) holdings").font(.caption).foregroundStyle(.secondary)
                     }.padding(.vertical, 6)
                 }
-                Section(title) {
-                    if filtered.isEmpty {
-                        ContentUnavailableView("No holdings yet",
-                            systemImage: account == "Crypto" ? "bitcoinsign.circle" : "chart.line.uptrend.xyaxis",
+                Section {
+                    PortfolioHistoryChart(title: "\(title) value over time", points: historyPoints)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+                Section {
+                    Picker("Sort by", selection: $sort) {
+                        ForEach(HoldingSort.allCases) { option in Text(option.rawValue).tag(option) }
+                    }
+                    if sorted.isEmpty {
+                        ContentUnavailableView("No holdings yet", systemImage: account == "Crypto" ? "bitcoinsign.circle" : "chart.line.uptrend.xyaxis",
                             description: Text("Tap + to add your first holding."))
                     } else {
-                        ForEach(filtered) { holding in
-                            NavigationLink {
-                                HoldingDetailView(holding: holding)
-                            } label: {
-                                HoldingRow(holding: holding)
-                            }
+                        ForEach(sorted) { holding in
+                            NavigationLink { HoldingDetailView(holding: holding) } label: { HoldingRow(holding: holding) }
                         }
                     }
-                }
+                } header: { Text(title) }
             }
+            .listStyle(.insetGrouped)
             .navigationTitle(title)
             .toolbar {
                 if allowImport {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button { showingImport = true } label: {
-                            Image(systemName: "square.and.arrow.down")
-                        }.accessibilityLabel("Import account data")
+                        Button { showingImport = true } label: { Image(systemName: "square.and.arrow.down") }
+                            .accessibilityLabel("Import account data")
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingAdd = true } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("Add holding")
+                    Button { showingAdd = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add holding")
                 }
             }
             .sheet(isPresented: $showingAdd) {
-                AddHoldingView(defaultAccount: account == "Crypto" ? "Stocks GIA" : account,
-                               cryptoOnly: account == "Crypto")
+                AddHoldingView(defaultAccount: account == "Crypto" ? "Stocks GIA" : account, cryptoOnly: account == "Crypto")
             }
             .sheet(isPresented: $showingImport) { Trading212ImportView(accountType: accountType) }
         }
     }
 }
-
 private struct HoldingRow: View {
     let holding: Holding
     var body: some View {
@@ -553,11 +615,20 @@ private struct AddHoldingView: View {
 }
 
 private struct CashTabView: View {
-    @Environment(\.modelContext) private var modelContext
     let accounts: [CashAccount]
+    let snapshots: [PortfolioSnapshot]
     @State private var showingAdd = false
+    @State private var sort: HoldingSort = .value
     private var total: Double { accounts.reduce(0) { $0 + $1.balance } }
-
+    private var sorted: [CashAccount] {
+        switch sort {
+        case .name: return accounts.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        default: return accounts.sorted { $0.balance > $1.balance }
+        }
+    }
+    private var historyPoints: [PortfolioHistoryPoint] {
+        snapshots.compactMap { $0.cashValue.map { PortfolioHistoryPoint(date: $0 == 0 ? Date.distantPast : $0 == nil ? Date.distantPast : Date.distantPast, value: $0) } }
+    }
     var body: some View {
         NavigationStack {
             List {
@@ -567,32 +638,37 @@ private struct CashTabView: View {
                         Text("\(accounts.count) cash accounts").font(.caption).foregroundStyle(.secondary)
                     }.padding(.vertical, 6)
                 }
+                Section {
+                    PortfolioHistoryChart(title: "Cash value over time",
+                        points: snapshots.compactMap { point in point.cashValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } })
+                        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                }
                 Section("Accounts") {
-                    if accounts.isEmpty {
-                        ContentUnavailableView("No cash accounts", systemImage: "banknote",
-                            description: Text("Add bank accounts, savings and cash balances here."))
+                    Picker("Sort by", selection: $sort) {
+                        Text("Name").tag(HoldingSort.name)
+                        Text("Total value").tag(HoldingSort.value)
+                        Text("Percentage gain").tag(HoldingSort.percentageGain).disabled(true)
+                        Text("Total profit").tag(HoldingSort.profit).disabled(true)
                     }
-                    ForEach(accounts) { account in
-                        NavigationLink {
-                            CashAccountDetailView(account: account)
-                        } label: {
+                    ForEach(sorted) { account in
+                        NavigationLink { CashAccountDetailView(account: account) } label: {
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(account.name).font(.subheadline.weight(.semibold))
                                     Text(account.accountType).font(.caption).foregroundStyle(.secondary)
                                     HStack(spacing: 8) {
-                                        if let rate = account.interestRate {
-                                            Text(String(format: "%.2f%% AER", rate))
-                                        }
-                                        if let maturity = account.maturityDate {
-                                            Text("Matures \(maturity.formatted(date: .abbreviated, time: .omitted))")
-                                        }
+                                        if let rate = account.interestRate { Text(String(format: "%.2f%% AER", rate)) }
+                                        if let maturity = account.maturityDate { Text("Matures \(maturity.formatted(date: .abbreviated, time: .omitted))") }
                                     }.font(.caption2).foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 Text(account.balance, format: .currency(code: "GBP")).font(.subheadline.weight(.semibold))
                             }
                         }
+                    }
+                    if accounts.isEmpty {
+                        ContentUnavailableView("No cash accounts", systemImage: "banknote",
+                            description: Text("Add bank accounts, savings and cash balances here."))
                     }
                 }
             }
@@ -602,7 +678,6 @@ private struct CashTabView: View {
         }
     }
 }
-
 private struct CashAccountDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -701,20 +776,25 @@ private struct CashAccountFormView: View {
 }
 
 private struct PropertyTabView: View {
-    @Environment(\.modelContext) private var modelContext
     let properties: [PropertyAsset]
+    let snapshots: [PortfolioSnapshot]
     @State private var showingAdd = false
+    @State private var sort: HoldingSort = .value
     private var totalValue: Double { properties.reduce(0) { $0 + $1.currentValue } }
     private var totalDebt: Double { properties.filter { $0.category == "Property" }.reduce(0) { $0 + $1.mortgageBalance } }
     private var totalEquity: Double { properties.reduce(0) { $0 + $1.equity } }
-
+    private var sorted: [PropertyAsset] {
+        switch sort {
+        case .name: return properties.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        default: return properties.sorted { $0.equity > $1.equity }
+        }
+    }
     var body: some View {
         NavigationStack {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(totalEquity, format: .currency(code: "GBP"))
-                            .font(.system(size: 30, weight: .bold, design: .rounded))
+                        Text(totalEquity, format: .currency(code: "GBP")).font(.system(size: 30, weight: .bold, design: .rounded))
                         Text("Net property and valuables value").font(.caption).foregroundStyle(.secondary)
                         HStack {
                             Text("Property value: \(totalValue, format: .currency(code: "GBP"))")
@@ -723,15 +803,24 @@ private struct PropertyTabView: View {
                         }.font(.caption).foregroundStyle(.secondary)
                     }.padding(.vertical, 6)
                 }
+                Section {
+                    PortfolioHistoryChart(title: "Property & valuables value over time",
+                        points: snapshots.compactMap { point in point.propertyValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } })
+                        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                }
                 Section("Assets") {
-                    if properties.isEmpty {
+                    Picker("Sort by", selection: $sort) {
+                        Text("Name").tag(HoldingSort.name)
+                        Text("Total value").tag(HoldingSort.value)
+                        Text("Percentage gain").tag(HoldingSort.percentageGain).disabled(true)
+                        Text("Total profit").tag(HoldingSort.profit).disabled(true)
+                    }
+                    if sorted.isEmpty {
                         ContentUnavailableView("No assets", systemImage: "house",
                             description: Text("Add property, vehicles, jewellery and other valuables here."))
                     }
-                    ForEach(properties) { property in
-                        NavigationLink {
-                            PropertyDetailView(property: property)
-                        } label: {
+                    ForEach(sorted) { property in
+                        NavigationLink { PropertyDetailView(property: property) } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 HStack {
                                     Text(property.name).font(.subheadline.weight(.semibold))
@@ -739,8 +828,8 @@ private struct PropertyTabView: View {
                                     Text(property.equity, format: .currency(code: "GBP")).font(.subheadline.weight(.semibold))
                                 }
                                 Text(property.category == "Property"
-                                     ? "Property · Value \(property.currentValue, format: .currency(code: "GBP")) · Debt \(property.mortgageBalance, format: .currency(code: "GBP"))"
-                                     : "\(property.category) · Asset value")
+                                    ? "Property · Value \(property.currentValue, format: .currency(code: "GBP")) · Debt \(property.mortgageBalance, format: .currency(code: "GBP"))"
+                                    : "\(property.category) · Asset value")
                                     .font(.caption).foregroundStyle(.secondary)
                             }.padding(.vertical, 4)
                         }
@@ -753,7 +842,6 @@ private struct PropertyTabView: View {
         }
     }
 }
-
 private struct PropertyDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
