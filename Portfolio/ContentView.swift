@@ -122,7 +122,7 @@ struct ContentView: View {
                     SectorMark(
                         angle: .value("Value", item.value),
                         innerRadius: .ratio(0.62),
-                        angularSpacing: 3
+                        angularInset: 3
                     )
                     .foregroundStyle(by: .value("Asset type", item.category))
                     .cornerRadius(4)
