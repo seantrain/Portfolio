@@ -11,11 +11,6 @@ final class PortfolioSnapshot {
     var cashValue: Double? = nil
     var cryptoValue: Double? = nil
     var propertyValue: Double? = nil
-    var stocksValue: Double? = nil
-    var stocksISAValue: Double? = nil
-    var cashValue: Double? = nil
-    var cryptoValue: Double? = nil
-    var propertyValue: Double? = nil
 
     init(capturedAt: Date = .now, totalValue: Double, totalCostBasis: Double,
          stocksValue: Double? = nil, stocksISAValue: Double? = nil,
@@ -23,11 +18,6 @@ final class PortfolioSnapshot {
         self.capturedAt = capturedAt
         self.totalValue = totalValue
         self.totalCostBasis = totalCostBasis
-        self.stocksValue = stocksValue
-        self.stocksISAValue = stocksISAValue
-        self.cashValue = cashValue
-        self.cryptoValue = cryptoValue
-        self.propertyValue = propertyValue
         self.stocksValue = stocksValue
         self.stocksISAValue = stocksISAValue
         self.cashValue = cashValue
