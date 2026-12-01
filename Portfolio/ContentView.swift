@@ -20,7 +20,6 @@ private struct AllocationSlice: Identifiable {
 }
 
 struct ContentView: View {
-    @Environment(\.modelContext) private var modelContext
     @Query(sort: \Holding.name) private var holdings: [Holding]
     @State private var showingAddHolding = false
 
@@ -37,12 +36,16 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 24) {
                     portfolioSummary
+                    dailyMovementCard
                     allocationSection
+                    performanceSection
                     holdingsSection
                 }
-                .padding()
+                .padding(.horizontal, 18)
+                .padding(.top, 12)
+                .padding(.bottom, 32)
             }
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Portfolio")
@@ -50,6 +53,7 @@ struct ContentView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showingAddHolding = true } label: {
                         Image(systemName: "plus")
+                            .font(.headline)
                     }
                     .accessibilityLabel("Add holding")
                 }
@@ -57,107 +61,229 @@ struct ContentView: View {
             .sheet(isPresented: $showingAddHolding) {
                 AddHoldingView()
             }
-            .overlay {
-                if holdings.isEmpty {
-                    ContentUnavailableView(
-                        "Your portfolio is empty",
-                        systemImage: "chart.pie",
-                        description: Text("Add your first holding to start tracking your investments.")
-                    )
-                    .offset(y: 105)
-                    .allowsHitTesting(false)
-                }
-            }
         }
     }
 
     private var portfolioSummary: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 15) {
             Text("TOTAL PORTFOLIO VALUE")
-                .font(.caption.weight(.semibold))
+                .font(.caption.weight(.bold))
+                .tracking(1.1)
                 .foregroundStyle(.secondary)
-            Text(totalValue, format: .currency(code: "GBP"))
-                .font(.system(size: 36, weight: .bold, design: .rounded))
-                .minimumScaleFactor(0.7)
-                .lineLimit(1)
 
-            HStack(spacing: 8) {
+            Text(totalValue, format: .currency(code: "GBP"))
+                .font(.system(size: 38, weight: .bold, design: .rounded))
+                .minimumScaleFactor(0.65)
+                .lineLimit(1)
+                .contentTransition(.numericText())
+
+            HStack(spacing: 7) {
                 Image(systemName: totalProfitLoss >= 0 ? "arrow.up.right" : "arrow.down.right")
                 Text(totalProfitLoss, format: .currency(code: "GBP"))
-                Text(" (\(totalReturn, specifier: "%.2f")%)")
+                Text("((totalReturn, specifier: "%.2f")%)")
             }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(totalProfitLoss >= 0 ? .green : .red)
 
             Divider().overlay(Color.white.opacity(0.12))
-            HStack {
+
+            HStack(alignment: .top) {
                 summaryMetric(title: "Invested", value: totalCost)
                 Spacer()
                 summaryMetric(title: "Holdings", value: Double(holdings.count), isCount: true)
+                Spacer()
+                summaryMetric(title: "Total return", value: totalReturn, isPercentage: true)
             }
         }
-        .padding(18)
-        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
+        .padding(20)
+        .background {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(Color(uiColor: .secondarySystemBackground))
+        }
     }
 
-    private func summaryMetric(title: String, value: Double, isCount: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+    private func summaryMetric(title: String, value: Double, isCount: Bool = false, isPercentage: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
             if isCount {
-                Text("\(Int(value))").font(.headline)
+                Text("\(Int(value))")
+                    .font(.headline.weight(.semibold))
+            } else if isPercentage {
+                Text("\(value, specifier: "%.2f")%")
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(value >= 0 ? .green : .red)
             } else {
-                Text(value, format: .currency(code: "GBP")).font(.headline)
+                Text(value, format: .currency(code: "GBP"))
+                    .font(.headline.weight(.semibold))
+                    .minimumScaleFactor(0.75)
+                    .lineLimit(1)
             }
         }
+    }
+
+    private var dailyMovementCard: some View {
+        HStack(spacing: 13) {
+            Image(systemName: "clock.arrow.circlepath")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .frame(width: 42, height: 42)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 13))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Today's movement")
+                    .font(.subheadline.weight(.semibold))
+                Text("Daily price history will be available when market data is connected.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Text("—")
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(.secondary)
+        }
+        .padding(15)
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
     }
 
     private var allocationSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Asset allocation").font(.title3.bold())
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeading("Asset allocation", subtitle: "Breakdown by current market value")
+
             if allocation.isEmpty {
-                Text("Allocation will appear when you add holdings.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                emptySectionMessage("Add holdings to see your asset allocation.")
             } else {
-                Chart(allocation) { item in
-                    SectorMark(
-                        angle: .value("Value", item.value),
-                        innerRadius: .ratio(0.62),
-                        angularInset: 3
-                    )
-                    .foregroundStyle(by: .value("Asset type", item.category))
-                    .cornerRadius(4)
+                HStack(spacing: 18) {
+                    Chart(allocation) { item in
+                        SectorMark(
+                            angle: .value("Value", item.value),
+                            innerRadius: .ratio(0.68),
+                            angularInset: 2
+                        )
+                        .foregroundStyle(by: .value("Asset type", item.category))
+                        .cornerRadius(4)
+                    }
+                    .chartLegend(.hidden)
+                    .frame(width: 142, height: 142)
+                    .overlay {
+                        VStack(spacing: 2) {
+                            Text("ASSETS")
+                                .font(.system(size: 9, weight: .bold))
+                                .tracking(0.8)
+                                .foregroundStyle(.secondary)
+                            Text("\(holdings.count)")
+                                .font(.title2.bold())
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 11) {
+                        ForEach(allocation) { item in
+                            HStack(spacing: 7) {
+                                Circle()
+                                    .fill(categoryColor(for: item.category))
+                                    .frame(width: 8, height: 8)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.category)
+                                        .font(.caption.weight(.medium))
+                                        .lineLimit(1)
+                                    Text(item.value, format: .currency(code: "GBP"))
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 2)
+                                Text(totalValue > 0 ? "\(item.value / totalValue * 100, specifier: "%.1f")%" : "0%")
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                            }
+                        }
+                    }
                 }
-                .frame(height: 190)
-                .chartLegend(position: .bottom, alignment: .leading)
+                .padding(16)
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
             }
+        }
+    }
+
+    private var performanceSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeading("Performance", subtitle: "Your portfolio value over time")
+            VStack(alignment: .leading, spacing: 10) {
+                Image(systemName: "chart.xyaxis.line")
+                    .font(.title2)
+                    .foregroundStyle(.secondary)
+                Text("Historical performance is coming soon")
+                    .font(.subheadline.weight(.semibold))
+                Text("We'll start building your portfolio history once daily value snapshots are added. This keeps the chart accurate rather than estimating past performance.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(17)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
         }
     }
 
     private var holdingsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Holdings").font(.title3.bold())
+            HStack(alignment: .firstTextBaseline) {
+                Text("Holdings")
+                    .font(.title3.bold())
                 Spacer()
-                Button("Add") { showingAddHolding = true }
-                    .font(.subheadline.weight(.semibold))
+                Text("\(holdings.count) assets")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button { showingAddHolding = true } label: {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.title3)
+                }
+                .accessibilityLabel("Add holding")
+                .padding(.leading, 5)
             }
 
             if holdings.isEmpty {
-                Text("No holdings yet")
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 8)
+                emptySectionMessage("Your holdings will appear here once you add your first asset.")
             } else {
-                ForEach(holdings) { holding in
-                    NavigationLink {
-                        HoldingDetailView(holding: holding)
-                    } label: {
-                        HoldingRow(holding: holding)
+                VStack(spacing: 0) {
+                    ForEach(holdings) { holding in
+                        NavigationLink {
+                            HoldingDetailView(holding: holding)
+                        } label: {
+                            HoldingRow(holding: holding)
+                        }
+                        .buttonStyle(.plain)
+                        if holding.id != holdings.last?.id {
+                            Divider().padding(.leading, 56)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    Divider().overlay(Color.white.opacity(0.08))
                 }
+                .padding(.horizontal, 14)
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
             }
         }
+    }
+
+    private func sectionHeading(_ title: String, subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.title3.bold())
+            Text(subtitle).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func emptySectionMessage(_ message: String) -> some View {
+        Text(message)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(17)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func categoryColor(for category: String) -> Color {
+        let palette: [Color] = [.blue, .green, .orange, .purple, .pink, .teal]
+        let categories = AssetCategory.allCases.map(\.rawValue)
+        return palette[categories.firstIndex(of: category).map { $0 % palette.count } ?? 0]
     }
 }
 
@@ -166,48 +292,76 @@ private struct HoldingRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 11)
-                .fill(Color.accentColor.opacity(0.18))
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.accentColor.opacity(0.15))
                 .frame(width: 42, height: 42)
                 .overlay {
                     Text(String(holding.symbol.prefix(2)).uppercased())
                         .font(.caption.bold())
                         .foregroundStyle(Color.accentColor)
                 }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(holding.name).font(.subheadline.weight(.semibold))
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(holding.name)
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
+                    .lineLimit(1)
                 Text("\(holding.symbol.uppercased()) · \(holding.assetType)")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text("\(holding.units.formatted()) units")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
             }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 3) {
+
+            Spacer(minLength: 8)
+
+            VStack(alignment: .trailing, spacing: 4) {
                 Text(holding.marketValue, format: .currency(code: "GBP"))
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Text("\(holding.profitLoss >= 0 ? "+" : "")\(holding.profitLoss, format: .currency(code: "GBP"))")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(holding.profitLoss >= 0 ? .green : .red)
+                Text("\(holding.profitLossPercentage, specifier: "%.2f")%")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(holding.profitLoss >= 0 ? .green : .red)
             }
         }
-        .padding(.vertical, 5)
+        .padding(.vertical, 13)
+        .contentShape(Rectangle())
     }
 }
 
 private struct HoldingDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @State private var showingEditHolding = false
     let holding: Holding
 
     var body: some View {
         List {
-            LabeledContent("Market value", value: holding.marketValue.formatted(.currency(code: "GBP")))
-            LabeledContent("Units", value: holding.units.formatted())
-            LabeledContent("Average buy price", value: holding.averageBuyPrice.formatted(.currency(code: "GBP")))
-            LabeledContent("Current price", value: holding.currentPrice.formatted(.currency(code: "GBP")))
-            LabeledContent("Cost basis", value: holding.costBasis.formatted(.currency(code: "GBP")))
-            LabeledContent("Profit / loss", value: holding.profitLoss.formatted(.currency(code: "GBP")))
-            LabeledContent("Last updated", value: holding.updatedAt.formatted(date: .abbreviated, time: .shortened))
+            Section("Position") {
+                LabeledContent("Market value", value: holding.marketValue.formatted(.currency(code: "GBP")))
+                LabeledContent("Units", value: holding.units.formatted())
+                LabeledContent("Average buy price", value: holding.averageBuyPrice.formatted(.currency(code: "GBP")))
+                LabeledContent("Current price", value: holding.currentPrice.formatted(.currency(code: "GBP")))
+                LabeledContent("Cost basis", value: holding.costBasis.formatted(.currency(code: "GBP")))
+            }
+            Section("Performance") {
+                LabeledContent("Profit / loss", value: holding.profitLoss.formatted(.currency(code: "GBP")))
+                LabeledContent("Return", value: holding.profitLossPercentage.formatted(.percent.precision(.fractionLength(2))))
+                LabeledContent("Last price entry", value: holding.updatedAt.formatted(date: .abbreviated, time: .shortened))
+            }
             Section {
+                Button {
+                    showingEditHolding = true
+                } label: {
+                    Label("Edit holding", systemImage: "pencil")
+                }
                 Button("Delete holding", role: .destructive) {
                     modelContext.delete(holding)
                     dismiss()
@@ -216,22 +370,37 @@ private struct HoldingDetailView: View {
         }
         .navigationTitle(holding.name)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showingEditHolding) {
+            AddHoldingView(holding: holding)
+        }
     }
 }
 
 private struct AddHoldingView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var symbol = ""
-    @State private var category = AssetCategory.stocks
-    @State private var units = ""
-    @State private var averageBuyPrice = ""
-    @State private var currentPrice = ""
+    let holding: Holding?
+
+    @State private var name: String
+    @State private var symbol: String
+    @State private var category: AssetCategory
+    @State private var units: String
+    @State private var averageBuyPrice: String
+    @State private var currentPrice: String
+
+    init(holding: Holding? = nil) {
+        self.holding = holding
+        _name = State(initialValue: holding?.name ?? "")
+        _symbol = State(initialValue: holding?.symbol ?? "")
+        _category = State(initialValue: AssetCategory(rawValue: holding?.assetType ?? "") ?? .stocks)
+        _units = State(initialValue: holding.map { String($0.units) } ?? "")
+        _averageBuyPrice = State(initialValue: holding.map { String($0.averageBuyPrice) } ?? "")
+        _currentPrice = State(initialValue: holding.map { String($0.currentPrice) } ?? "")
+    }
 
     private var canSave: Bool {
-        !name.trimmingCharacters(in: .whitespaces).isEmpty &&
-        !symbol.trimmingCharacters(in: .whitespaces).isEmpty &&
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !symbol.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         (Double(units) ?? 0) > 0 &&
         (Double(averageBuyPrice) ?? -1) >= 0 &&
         (Double(currentPrice) ?? -1) >= 0
@@ -257,17 +426,19 @@ private struct AddHoldingView: View {
                 }
                 Section {
                     Text("Prices are currently entered manually in GBP. Live market prices and currency conversion will be added in a later stage.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("Add holding")
+            .navigationTitle(holding == nil ? "Add holding" : "Edit holding")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { saveHolding() }.disabled(!canSave)
+                    Button("Save") { saveHolding() }
+                        .disabled(!canSave)
                 }
             }
         }
@@ -277,15 +448,26 @@ private struct AddHoldingView: View {
         guard let unitsValue = Double(units),
               let averageValue = Double(averageBuyPrice),
               let currentValue = Double(currentPrice) else { return }
-        let holding = Holding(
-            name: name.trimmingCharacters(in: .whitespaces),
-            symbol: symbol.trimmingCharacters(in: .whitespaces).uppercased(),
-            assetType: category.rawValue,
-            units: unitsValue,
-            averageBuyPrice: averageValue,
-            currentPrice: currentValue
-        )
-        modelContext.insert(holding)
+
+        if let holding {
+            holding.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            holding.symbol = symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            holding.assetType = category.rawValue
+            holding.units = unitsValue
+            holding.averageBuyPrice = averageValue
+            holding.currentPrice = currentValue
+            holding.updatedAt = .now
+        } else {
+            let newHolding = Holding(
+                name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                symbol: symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+                assetType: category.rawValue,
+                units: unitsValue,
+                averageBuyPrice: averageValue,
+                currentPrice: currentValue
+            )
+            modelContext.insert(newHolding)
+        }
         dismiss()
     }
 }
