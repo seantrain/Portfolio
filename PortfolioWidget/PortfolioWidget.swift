@@ -45,7 +45,7 @@ private struct PortfolioOverviewWidgetView: View {
                 HStack(spacing: 5) {
                     Image(systemName: change >= 0 ? "arrow.up.right" : "arrow.down.right")
                     Text(change, format: .currency(code: "GBP").sign(strategy: .always()))
-                    Text("((percent, format: .number.precision(.fractionLength(2)))%)")
+                    Text("(\(percent, format: .number.precision(.fractionLength(2)))%)")
                 }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(change >= 0 ? .green : .red)

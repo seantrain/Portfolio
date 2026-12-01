@@ -148,7 +148,7 @@
             SWIFT_VERSION = 5.0;
             TARGETED_DEVICE_FAMILY = "1";
         }; name = Debug; };
-        A10000000000000000000000074 /* Target Release */ = { isa = XCBuildConfiguration; buildSettings = {
+        A10000000000000000000074 /* Target Release */ = { isa = XCBuildConfiguration; buildSettings = {
             CODE_SIGN_ENTITLEMENTS = Portfolio/Portfolio.entitlements;
             CODE_SIGN_STYLE = Automatic;
             CURRENT_PROJECT_VERSION = 1;

@@ -157,7 +157,7 @@ struct ContentView: View {
         try? modelContext.save()
 
         let history = (try? modelContext.fetch(FetchDescriptor<PortfolioSnapshot>(
-            sortBy: [SortDescriptor(\\PortfolioSnapshot.capturedAt)]
+            sortBy: [SortDescriptor(\PortfolioSnapshot.capturedAt)]
         ))) ?? []
         let baselineDate = now.addingTimeInterval(-23 * 60 * 60)
         let baseline = history.last { $0.capturedAt <= baselineDate }
