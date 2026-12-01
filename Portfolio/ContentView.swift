@@ -91,8 +91,12 @@ private struct PortfolioHistoryChart: View {
             }
             if visiblePoints.count > 1 {
                 Chart(visiblePoints) { point in
-                    AreaMark(x: .value("Date", point.date), y: .value("Value", point.value))
-                        .foregroundStyle(Color.accentColor.opacity(0.13))
+                    AreaMark(
+                        x: .value("Date", point.date),
+                        yStart: .value("Chart baseline", yDomain.lowerBound),
+                        yEnd: .value("Value", point.value)
+                    )
+                    .foregroundStyle(Color.accentColor.opacity(0.13))
                     LineMark(x: .value("Date", point.date), y: .value("Value", point.value))
                         .foregroundStyle(Color.accentColor).lineStyle(StrokeStyle(lineWidth: 2.5))
                 }
@@ -180,36 +184,36 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             tabContent(for: selectedTab)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    VStack(spacing: 0) {
-                        Rectangle().fill(Color(uiColor: .separator).opacity(0.35)).frame(height: 0.5)
-                        HStack(spacing: 0) {
-                            ForEach(orderedTabs) { tab in
-                                Button { selectedTab = tab } label: {
-                                    VStack(spacing: 4) {
-                                        Image(systemName: tab.symbol)
-                                            .font(.system(size: 18, weight: selectedTab == tab ? .semibold : .regular))
-                                            .frame(height: 21)
-                                        Text(tab.rawValue)
-                                            .font(.system(size: 9, weight: selectedTab == tab ? .semibold : .medium))
-                                            .lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth: .infinity)
-                                    }
-                                    .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.secondary)
-                                    .frame(maxWidth: .infinity).contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain).accessibilityLabel(tab.rawValue)
-                                .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
-                            }
-                        }
-                        .padding(.horizontal, 4).padding(.top, 8).padding(.bottom, 4)
-                    }
-                    .background(.regularMaterial)
-                }
                 .tint(.accentColor)
                 .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
             if appLockEnabled && isLocked {
                 PortfolioLockView(onUnlock: authenticate).transition(.opacity).zIndex(10)
             }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                Rectangle().fill(Color(uiColor: .separator).opacity(0.35)).frame(height: 0.5)
+                HStack(spacing: 0) {
+                    ForEach(orderedTabs) { tab in
+                        Button { selectedTab = tab } label: {
+                            VStack(spacing: 4) {
+                                Image(systemName: tab.symbol)
+                                    .font(.system(size: 18, weight: selectedTab == tab ? .semibold : .regular))
+                                    .frame(height: 21)
+                                Text(tab.rawValue)
+                                    .font(.system(size: 9, weight: selectedTab == tab ? .semibold : .medium))
+                                    .lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth: .infinity)
+                            }
+                            .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.secondary)
+                            .frame(maxWidth: .infinity).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityLabel(tab.rawValue)
+                        .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, 4).padding(.top, 8).padding(.bottom, 4)
+            }
+            .background(.regularMaterial)
         }
         .onAppear {
             if appLockEnabled && isLocked { authenticate() }
