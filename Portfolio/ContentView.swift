@@ -769,6 +769,32 @@ private struct CashTabView: View {
     @State private var showingAdd = false
     @State private var sort: CashSort = .value
     private var total: Double { accounts.reduce(0) { $0 + $1.balance } }
+    private var taxYearEnd: Date {
+        let calendar = Calendar.current
+        let now = calendar.startOfDay(for: .now)
+        let thisYear = calendar.component(.year, from: now)
+        let aprilFifthThisYear = calendar.date(from: DateComponents(year: thisYear, month: 4, day: 5))!
+        let endYear = now <= aprilFifthThisYear ? thisYear : thisYear + 1
+        return calendar.date(from: DateComponents(year: endYear, month: 4, day: 5))!
+    }
+    private func projectedReturn(for account: CashAccount, through endDate: Date) -> Double {
+        guard let rate = account.interestRate, rate > 0, account.balance > 0 else { return 0 }
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        let cappedEnd = min(endDate, account.maturityDate ?? endDate)
+        guard let dayAfterEnd = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: cappedEnd)),
+              dayAfterEnd > today else { return 0 }
+        let days = calendar.dateComponents([.day], from: today, to: dayAfterEnd).day ?? 0
+        return account.balance * rate / 100 * Double(days) / 365
+    }
+    private var projectedInterest: Double {
+        accounts.filter { $0.accountType != "Premium Bonds" }
+            .reduce(0) { $0 + projectedReturn(for: $1, through: taxYearEnd) }
+    }
+    private var projectedPremiumBondsPrizes: Double {
+        accounts.filter { $0.accountType == "Premium Bonds" }
+            .reduce(0) { $0 + projectedReturn(for: $1, through: taxYearEnd) }
+    }
     private var sorted: [CashAccount] {
         switch sort {
         case .name: return accounts.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -783,7 +809,17 @@ private struct CashTabView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(total, format: .currency(code: "GBP")).font(.system(size: 30, weight: .bold, design: .rounded))
-                        Text("\(accounts.count) cash accounts").font(.caption).foregroundStyle(.secondary)
+                        Text("Total cash value").font(.caption).foregroundStyle(.secondary)
+                        Text("Estimated interest to \(taxYearEnd.formatted(date: .abbreviated, time: .omitted))")
+                            .font(.caption).foregroundStyle(.secondary).padding(.top, 5)
+                        Text(projectedInterest, format: .currency(code: "GBP"))
+                            .font(.title3.weight(.semibold)).foregroundStyle(.green)
+                        if projectedPremiumBondsPrizes > 0 {
+                            Text("Plus estimated Premium Bonds prize value: \(projectedPremiumBondsPrizes, format: .currency(code: "GBP"))")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text("Based on current balances and rates; maturity dates cap interest. Excludes future deposits and withdrawals.")
+                            .font(.caption2).foregroundStyle(.secondary)
                     }.padding(.vertical, 6)
                 }
                 Section {
