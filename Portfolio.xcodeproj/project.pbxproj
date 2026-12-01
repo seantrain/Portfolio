@@ -46,7 +46,7 @@
         A10000000000000000000042 /* Products */ = { isa = PBXGroup; children = (A10000000000000000000031 /* Portfolio.app */,); name = Products; sourceTree = "<group>"; };
         A10000000000000000000043 /* Portfolio */ = {
             isa = PBXGroup;
-            children = (A10000000000000000000051 /* PortfolioApp.swift */, A10000000000000000000052 /* Holding.swift */, A10000000000000000000053 /* ContentView.swift */, A10000000000000000000054 /* MarketPriceService.swift */, A10000000000000000000055 /* PortfolioTransaction.swift */, A10000000000000000000056 /* PortfolioSnapshot.swift */,);
+            children = (A10000000000000000000051 /* PortfolioApp.swift */, A10000000000000000000052 /* Holding.swift */, A10000000000000000000053 /* ContentView.swift */, A10000000000000000000054 /* MarketPriceService.swift */, A10000000000000000000055 /* PortfolioTransaction.swift */, A10000000000000000000056 /* PortfolioSnapshot.swift */, A10000000000000000000057 /* Trading212ImportView.swift */,);
             path = Portfolio;
             sourceTree = "<group>";
         };
@@ -56,13 +56,15 @@
         A10000000000000000000054 /* MarketPriceService.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarketPriceService.swift; sourceTree = "<group>"; };
         A10000000000000000000055 /* PortfolioTransaction.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioTransaction.swift; sourceTree = "<group>"; };
         A10000000000000000000056 /* PortfolioSnapshot.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioSnapshot.swift; sourceTree = "<group>"; };
+        A10000000000000000000057 /* Trading212ImportView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Trading212ImportView.swift; sourceTree = "<group>"; };
         A10000000000000000000061 /* PortfolioApp.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000051; };
         A10000000000000000000062 /* Holding.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000052; };
         A10000000000000000000063 /* ContentView.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000053; };
         A10000000000000000000064 /* MarketPriceService.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000054; };
         A10000000000000000000065 /* PortfolioTransaction.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000055; };
         A10000000000000000000066 /* PortfolioSnapshot.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000056; };
-        A10000000000000000000021 /* Sources */ = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000061, A10000000000000000000062, A10000000000000000000063, A10000000000000000000064, A10000000000000000000065, A10000000000000000000066,); runOnlyForDeploymentPostprocessing = 0; };
+        A10000000000000000000067 /* Trading212ImportView.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000057; };
+        A10000000000000000000021 /* Sources */ = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000061, A10000000000000000000062, A10000000000000000000063, A10000000000000000000064, A10000000000000000000065, A10000000000000000000066, A10000000000000000000067,); runOnlyForDeploymentPostprocessing = 0; };
         A10000000000000000000022 /* Frameworks */ = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
         A10000000000000000000023 /* Resources */ = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
         A10000000000000000000071 /* Project Debug */ = { isa = XCBuildConfiguration; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; name = Debug; };

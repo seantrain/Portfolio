@@ -1,0 +1,710 @@
+import SwiftUI
+import SwiftData
+import UniformTypeIdentifiers
+import Security
+import CryptoKit
+
+private enum Trading212ImportError: LocalizedError {
+    case invalidCSV
+    case unsupportedCurrency(String)
+    case invalidResponse
+    case http(Int, String)
+    case missingCredentials
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidCSV: return "The selected file does not look like a Trading 212 CSV export."
+        case .unsupportedCurrency(let currency): return "The Trading 212 account uses \(currency). This app currently stores portfolio values in GBP, so importing this account would give misleading totals."
+        case .invalidResponse: return "Trading 212 returned data in an unexpected format."
+        case .http(let code, let message): return "Trading 212 API error (\(code)): \(message)"
+        case .missingCredentials: return "Enter your Trading 212 API key and secret."
+        }
+    }
+}
+
+private struct Trading212ImportResult {
+    var holdings: Int = 0
+    var transactions: Int = 0
+    var duplicates: Int = 0
+    var ignored: Int = 0
+
+    var summary: String {
+        "Imported \(holdings) holdings and \(transactions) transactions. \(duplicates) duplicates skipped; \(ignored) unsupported or incomplete rows ignored."
+    }
+}
+
+private enum Trading212Keychain {
+    private static let service = "com.seantrain.Portfolio.trading212"
+
+    static func read(_ account: String) -> String {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data,
+              let value = String(data: data, encoding: .utf8) else { return "" }
+        return value
+    }
+
+    static func save(_ value: String, account: String) throws {
+        let data = Data(value.utf8)
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            var insert = query
+            attributes.forEach { insert[$0.key] = $0.value }
+            let addStatus = SecItemAdd(insert as CFDictionary, nil)
+            guard addStatus == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(addStatus)) }
+        } else if status != errSecSuccess {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        }
+    }
+
+    static func deleteAll() {
+        for account in ["apiKey", "apiSecret"] {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: service,
+                kSecAttrAccount as String: account
+            ]
+            SecItemDelete(query as CFDictionary)
+        }
+    }
+}
+
+private struct Trading212APIClient {
+    let apiKey: String
+    let apiSecret: String
+    private let host = "https://live.trading212.com"
+
+    private func request(path: String) async throws -> Any {
+        guard let url = URL(string: path, relativeTo: URL(string: host)!) else {
+            throw Trading212ImportError.invalidResponse
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        let credentials = Data("\(apiKey):\(apiSecret)".utf8).base64EncodedString()
+        request.setValue("Basic \(credentials)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw Trading212ImportError.invalidResponse }
+        guard (200...299).contains(http.statusCode) else {
+            let message = String(data: data, encoding: .utf8) ?? "Request failed"
+            throw Trading212ImportError.http(http.statusCode, String(message.prefix(300)))
+        }
+        return try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+    }
+
+    private func fetchPages(_ initialPath: String) async throws -> [[String: Any]] {
+        var nextPath: String? = initialPath
+        var collected: [[String: Any]] = []
+        var pageCount = 0
+        while let path = nextPath, pageCount < 200 {
+            pageCount += 1
+            let payload = try await request(path: path)
+            if let object = payload as? [String: Any] {
+                collected.append(contentsOf: object["items"] as? [[String: Any]] ?? [])
+                nextPath = object["nextPagePath"] as? String
+            } else if let array = payload as? [[String: Any]] {
+                collected.append(contentsOf: array)
+                nextPath = nil
+            } else {
+                throw Trading212ImportError.invalidResponse
+            }
+        }
+        return collected
+    }
+
+    func download() async throws -> (summary: [String: Any], positions: [[String: Any]], orders: [[String: Any]], dividends: [[String: Any]], cashTransactions: [[String: Any]]) {
+        async let summaryValue = request(path: "/api/v0/equity/account/summary")
+        async let positionsValue = fetchPages("/api/v0/equity/positions")
+        async let ordersValue = fetchPages("/api/v0/equity/history/orders?limit=50")
+        async let dividendsValue = fetchPages("/api/v0/equity/history/dividends?limit=50")
+        async let transactionsValue = fetchPages("/api/v0/equity/history/transactions?limit=50")
+
+        let summaryPayload = try await summaryValue
+        let summaryObject = summaryPayload as? [String: Any] ?? [:]
+        let positions = try await positionsValue
+        let orders = try await ordersValue
+        let dividends = try await dividendsValue
+        let transactions = try await transactionsValue
+        return (summaryObject, positions, orders, dividends, transactions)
+    }
+}
+
+private enum Trading212CSV {
+    static func rows(from text: String) throws -> [[String: String]] {
+        let parsed = parse(text)
+        guard let header = parsed.first, header.count >= 3, parsed.count > 1 else {
+            throw Trading212ImportError.invalidCSV
+        }
+        let names = header.map { normalize($0) }
+        return parsed.dropFirst().compactMap { row in
+            guard row.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return nil }
+            var result: [String: String] = [:]
+            for (index, name) in names.enumerated() where index < row.count {
+                result[name] = row[index].trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            return result
+        }
+    }
+
+    private static func parse(_ text: String) -> [[String]] {
+        var rows: [[String]] = []
+        var row: [String] = []
+        var field = ""
+        var quoted = false
+        let characters = Array(text)
+        var index = 0
+        while index < characters.count {
+            let character = characters[index]
+            if character == "\"" {
+                if quoted && index + 1 < characters.count && characters[index + 1] == "\"" {
+                    field.append("\"")
+                    index += 1
+                } else {
+                    quoted.toggle()
+                }
+            } else if character == "," && !quoted {
+                row.append(field)
+                field = ""
+            } else if (character == "\n" || character == "\r") && !quoted {
+                if character == "\r" && index + 1 < characters.count && characters[index + 1] == "\n" { index += 1 }
+                row.append(field)
+                rows.append(row)
+                row = []
+                field = ""
+            } else {
+                field.append(character)
+            }
+            index += 1
+        }
+        if !field.isEmpty || !row.isEmpty {
+            row.append(field)
+            rows.append(row)
+        }
+        return rows
+    }
+
+    static func normalize(_ value: String) -> String {
+        value.lowercased().replacingOccurrences(of: "[^a-z0-9]", with: "", options: .regularExpression)
+    }
+
+    static func value(_ row: [String: String], keys: [String]) -> String {
+        for key in keys {
+            let candidate = row[normalize(key)] ?? ""
+            if !candidate.isEmpty { return candidate }
+        }
+        return ""
+    }
+
+    static func number(_ value: String) -> Double {
+        let cleaned = value.replacingOccurrences(of: ",", with: "").replacingOccurrences(of: "£", with: "").replacingOccurrences(of: "$", with: "").replacingOccurrences(of: "€", with: "").replacingOccurrences(of: " ", with: "")
+        return Double(cleaned) ?? 0
+    }
+
+    static func date(_ value: String) -> Date {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = iso.date(from: value) { return date }
+        iso.formatOptions = [.withInternetDateTime]
+        if let date = iso.date(from: value) { return date }
+        let formats = ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd", "dd/MM/yyyy HH:mm:ss", "dd/MM/yyyy", "MM/dd/yyyy HH:mm:ss", "MM/dd/yyyy"]
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_GB")
+        for format in formats {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: value) { return date }
+        }
+        return .now
+    }
+
+    static func stableID(_ row: [String: String]) -> String {
+        let externalID = value(row, keys: ["id", "transaction id", "order id", "reference"])
+        if !externalID.isEmpty { return externalID }
+        let canonical = row.keys.sorted().map { "\($0)=\(row[$0] ?? "")" }.joined(separator: "|")
+        return SHA256.hash(data: Data(canonical.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+private struct ImportedEvent {
+    let id: String
+    let symbol: String
+    let name: String
+    let type: String
+    let date: Date
+    let units: Double
+    let price: Double
+    let fee: Double
+    let cashAmount: Double
+    let notes: String
+}
+
+struct Trading212ImportView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var apiKey = Trading212Keychain.read("apiKey")
+    @State private var apiSecret = Trading212Keychain.read("apiSecret")
+    @State private var isBusy = false
+    @State private var statusMessage = "Import your Trading 212 history or connect the read-only API."
+    @State private var showingFilePicker = false
+    @State private var selectedMode = "CSV"
+    @Query(sort: \PortfolioTransaction.date, order: .reverse) private var allTransactions: [PortfolioTransaction]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Import method", selection: $selectedMode) {
+                        Text("CSV file").tag("CSV")
+                        Text("Direct API").tag("API")
+                    }
+                    .pickerStyle(.segmented)
+                }
+                if selectedMode == "CSV" {
+                    Section("CSV import") {
+                        Button {
+                            showingFilePicker = true
+                        } label: {
+                            Label("Choose Trading 212 CSV", systemImage: "doc.badge.arrow.down")
+                        }
+                        .disabled(isBusy)
+                        Text("In Trading 212, open Menu → History → Export. Choose the full available timeframe and include orders, transactions and dividends, then select the downloaded CSV here.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Section("Trading 212 API · read-only") {
+                        TextField("API key", text: $apiKey)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        SecureField("API secret", text: $apiSecret)
+                        Button {
+                            Task { await syncAPI() }
+                        } label: {
+                            Label("Save credentials and sync", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .disabled(isBusy || apiKey.isEmpty || apiSecret.isEmpty)
+                        Button("Forget saved API credentials", role: .destructive) {
+                            Trading212Keychain.deleteAll()
+                            apiKey = ""
+                            apiSecret = ""
+                            statusMessage = "Saved API credentials removed from this iPhone."
+                        }
+                        Text("Create an API key in Trading 212 with account data, portfolio and history permissions only. Do not enable order placement. Credentials are stored in this iPhone's Keychain and are never written to the GitHub project.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Section("Import status") {
+                    if isBusy { ProgressView("Importing…") }
+                    Text(statusMessage)
+                        .font(.footnote)
+                        .textSelection(.enabled)
+                }
+                Section("Imported account activity") {
+                    let imported = allTransactions.filter { $0.importSource?.contains("Trading212") == true }
+                    if imported.isEmpty {
+                        Text("Imported trades, dividends, fees and cash movements will appear here.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(Array(imported.prefix(30))) { transaction in
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack {
+                                    Text(transaction.type).font(.subheadline.weight(.semibold))
+                                    Spacer()
+                                    Text(transaction.date, format: .dateTime.day().month().year())
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                }
+                                HStack {
+                                    Text(transaction.holdingName).font(.caption).foregroundStyle(.secondary)
+                                    Spacer()
+                                    Text(transaction.grossValue, format: .currency(code: "GBP"))
+                                        .font(.caption.weight(.medium))
+                                }
+                                if !transaction.notes.isEmpty {
+                                    Text(transaction.notes).font(.caption2).foregroundStyle(.tertiary)
+                                }
+                            }
+                            .padding(.vertical, 3)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Trading 212")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+            .fileImporter(
+                isPresented: $showingFilePicker,
+                allowedContentTypes: [.commaSeparatedText, .plainText],
+                allowsMultipleSelection: false,
+                onCompletion: handleFileSelection
+            )
+        }
+    }
+
+    private func handleFileSelection(_ result: Result<[URL], Error>) {
+        switch result {
+        case .failure(let error):
+            statusMessage = error.localizedDescription
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            Task { await importCSV(url) }
+        }
+    }
+
+    @MainActor
+    private func importCSV(_ url: URL) async {
+        isBusy = true
+        defer { isBusy = false }
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: url)
+            let csvText = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+            guard let csvText else { throw Trading212ImportError.invalidCSV }
+            let rows = try Trading212CSV.rows(from: csvText)
+            let events = rows.compactMap { makeCSVEvent($0) }
+            guard !events.isEmpty else { throw Trading212ImportError.invalidCSV }
+            let result = try importEvents(events, source: "Trading212 CSV")
+            let holdingCount = rebuildCSVHoldings(from: events)
+            statusMessage = "CSV import complete. \(holdingCount) positions reconstructed from exported trades. " + result.summary + " For accurate positions, export the full available history."
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func syncAPI() async {
+        guard !apiKey.isEmpty, !apiSecret.isEmpty else {
+            statusMessage = Trading212ImportError.missingCredentials.localizedDescription
+            return
+        }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            try Trading212Keychain.save(apiKey, account: "apiKey")
+            try Trading212Keychain.save(apiSecret, account: "apiSecret")
+            let payload = try await Trading212APIClient(apiKey: apiKey, apiSecret: apiSecret).download()
+            if let currency = (payload.summary["currencyCode"] as? String) ?? (payload.summary["currency"] as? String),
+               !currency.isEmpty, currency.uppercased() != "GBP" {
+                throw Trading212ImportError.unsupportedCurrency(currency)
+            }
+
+            let holdingCount = upsertAPIHoldings(payload.positions)
+            var events: [ImportedEvent] = []
+            events += payload.orders.compactMap { makeAPIEvent($0, forcedType: nil) }
+            events += payload.dividends.compactMap { makeAPIEvent($0, forcedType: "Dividend") }
+            events += payload.cashTransactions.compactMap { makeAPIEvent($0, forcedType: nil) }
+            let result = try importEvents(events, source: "Trading212 API")
+            let cashDetails = payload.summary["cash"] as? [String: Any] ?? [:]
+            let cash = numeric(cashDetails, keys: ["availableToTrade"]) +
+                numeric(cashDetails, keys: ["inPies"]) +
+                numeric(cashDetails, keys: ["reservedForOrders"])
+            if cash > 0 {
+                upsertCashHolding(cash)
+            }
+            statusMessage = "API sync complete. \(holdingCount) open positions synchronised. " + result.summary
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func importEvents(_ events: [ImportedEvent], source: String) throws -> Trading212ImportResult {
+        let existing = try modelContext.fetch(FetchDescriptor<PortfolioTransaction>())
+        let existingIDs = Set(existing.compactMap { $0.importID })
+        var seen = existingIDs
+        var result = Trading212ImportResult()
+        for event in events {
+            guard !event.id.isEmpty else { result.ignored += 1; continue }
+            if seen.contains(event.id) {
+                result.duplicates += 1
+                continue
+            }
+            seen.insert(event.id)
+            modelContext.insert(PortfolioTransaction(
+                holdingSymbol: event.symbol.isEmpty ? "T212-CASH" : event.symbol,
+                holdingName: event.name.isEmpty ? "Trading 212 account" : event.name,
+                type: event.type,
+                date: event.date,
+                units: event.units,
+                unitPrice: event.price,
+                fee: event.fee,
+                cashAmount: event.cashAmount,
+                notes: event.notes,
+                importSource: source,
+                importID: event.id
+            ))
+            result.transactions += 1
+        }
+        try modelContext.save()
+        return result
+    }
+
+    @MainActor
+    private func upsertAPIHoldings(_ positions: [[String: Any]]) -> Int {
+        var count = 0
+        var seenTickers = Set<String>()
+        for position in positions {
+            let instrument = position["instrument"] as? [String: Any] ?? [:]
+            let walletImpact = position["walletImpact"] as? [String: Any] ?? [:]
+            let ticker = string(position, keys: ["ticker", "symbol"]).isEmpty
+                ? string(instrument, keys: ["ticker", "symbol"])
+                : string(position, keys: ["ticker", "symbol"])
+            let quantity = numeric(position, keys: ["quantity", "shares", "units"])
+            guard !ticker.isEmpty, quantity > 0 else { continue }
+            seenTickers.insert(ticker)
+            let symbol = yahooSymbol(for: ticker)
+            let instrumentName = string(instrument, keys: ["name"])
+            let positionName = string(position, keys: ["name", "displayName", "instrumentName"])
+            let name = !positionName.isEmpty ? positionName : (!instrumentName.isEmpty ? instrumentName : symbol)
+            let accountCost = numeric(walletImpact, keys: ["totalCost"])
+            let accountValue = numeric(walletImpact, keys: ["currentValue"])
+            let average = accountCost > 0 ? accountCost / quantity : numeric(position, keys: ["averagePricePaid", "averagePrice", "averageBuyPrice"])
+            let current = accountValue > 0 ? accountValue / quantity : numeric(position, keys: ["currentPrice", "price", "currentValuePerShare"])
+            let matches = (try? modelContext.fetch(FetchDescriptor<Holding>())) ?? []
+            if let holding = matches.first(where: { $0.externalSource == "Trading212" && $0.externalID == ticker }) ??
+                matches.first(where: { $0.symbol.caseInsensitiveCompare(symbol) == .orderedSame }) {
+                holding.name = name
+                holding.symbol = symbol
+                holding.units = quantity
+                holding.averageBuyPrice = average
+                if current > 0 { holding.currentPrice = current }
+                holding.currency = "GBP"
+                holding.updatedAt = .now
+                holding.externalSource = "Trading212"
+                holding.externalID = ticker
+            } else {
+                modelContext.insert(Holding(name: name, symbol: symbol, assetType: inferAssetType(ticker: ticker, name: name),
+                                            units: quantity, averageBuyPrice: average, currentPrice: current,
+                                            externalSource: "Trading212", externalID: ticker))
+            }
+            count += 1
+        }
+        let all = (try? modelContext.fetch(FetchDescriptor<Holding>())) ?? []
+        for holding in all where holding.externalSource == "Trading212" {
+            if let ticker = holding.externalID, !seenTickers.contains(ticker) {
+                modelContext.delete(holding)
+            }
+        }
+        try? modelContext.save()
+        return count
+    }
+
+    @MainActor
+    private func upsertCashHolding(_ cash: Double) {
+        let all = (try? modelContext.fetch(FetchDescriptor<Holding>())) ?? []
+        if let holding = all.first(where: { $0.externalSource == "Trading212" && $0.externalID == "CASH" }) {
+            holding.units = cash
+            holding.averageBuyPrice = 1
+            holding.currentPrice = 1
+            holding.updatedAt = .now
+        } else {
+            modelContext.insert(Holding(name: "Trading 212 cash", symbol: "T212-CASH", assetType: "Cash",
+                                        units: cash, averageBuyPrice: 1, currentPrice: 1,
+                                        externalSource: "Trading212", externalID: "CASH"))
+        }
+        try? modelContext.save()
+    }
+
+    @MainActor
+    private func rebuildCSVHoldings(from events: [ImportedEvent]) -> Int {
+        let grouped = Dictionary(grouping: events.filter { ($0.type == "Buy" || $0.type == "Sell") && !$0.symbol.isEmpty }, by: \.symbol)
+        var updated = 0
+        for (symbol, trades) in grouped {
+            var units = 0.0
+            var cost = 0.0
+            for trade in trades.sorted(by: { $0.date < $1.date }) {
+                if trade.type == "Buy" {
+                    let added = trade.units * trade.price + trade.fee
+                    cost += added
+                    units += trade.units
+                } else if trade.type == "Sell", units > 0 {
+                    let sold = min(units, trade.units)
+                    let average = cost / units
+                    units -= sold
+                    cost -= average * sold
+                }
+            }
+            guard units > 0 else { continue }
+            let all = (try? modelContext.fetch(FetchDescriptor<Holding>())) ?? []
+            let existing = all.first(where: { $0.symbol.caseInsensitiveCompare(symbol) == .orderedSame })
+            let name = trades.first(where: { !$0.name.isEmpty })?.name ?? symbol
+            if let existing {
+                existing.units = units
+                existing.averageBuyPrice = cost / units
+                existing.externalSource = "Trading212 CSV"
+                existing.externalID = symbol
+                existing.updatedAt = .now
+            } else {
+                modelContext.insert(Holding(name: name, symbol: symbol, assetType: inferAssetType(ticker: symbol, name: name),
+                                            units: units, averageBuyPrice: cost / units, currentPrice: 0,
+                                            externalSource: "Trading212 CSV", externalID: symbol))
+            }
+            updated += 1
+        }
+        try? modelContext.save()
+        return updated
+    }
+
+    private func makeCSVEvent(_ row: [String: String]) -> ImportedEvent? {
+        let action = Trading212CSV.value(row, keys: ["action", "type", "transaction type", "record type", "status"]).lowercased()
+        let ticker = Trading212CSV.value(row, keys: ["ticker", "symbol", "instrument", "isin"])
+        let name = Trading212CSV.value(row, keys: ["name", "instrument name", "company"])
+        let quantity = abs(Trading212CSV.number(Trading212CSV.value(row, keys: ["no. of shares", "shares", "quantity", "units", "filled quantity"])))
+        let price = abs(Trading212CSV.number(Trading212CSV.value(row, keys: ["price / share", "price per share", "price", "fill price"])))
+        let fee = abs(Trading212CSV.number(Trading212CSV.value(row, keys: ["fee", "fees", "stamp duty", "commission"])))
+        let amount = abs(Trading212CSV.number(Trading212CSV.value(row, keys: ["total", "amount", "cash amount", "result", "value"])))
+        let dateText = Trading212CSV.value(row, keys: ["time", "date", "timestamp", "created at"])
+        let date = Trading212CSV.date(dateText)
+        let currency = Trading212CSV.value(row, keys: ["currency"]).uppercased()
+        let type: String
+        if action.contains("buy") { type = "Buy" }
+        else if action.contains("sell") { type = "Sell" }
+        else if action.contains("dividend") || action.contains("distribution") { type = "Dividend" }
+        else if action.contains("deposit") { type = "Deposit" }
+        else if action.contains("withdraw") { type = "Withdrawal" }
+        else if action.contains("interest") { type = "Interest" }
+        else if action.contains("fee") || action.contains("charge") { type = "Fee" }
+        else if action.contains("conversion") || action.contains("exchange") || action.contains("fx") { type = "Currency conversion" }
+        else { type = "Other" }
+        let symbol = normalizedTicker(ticker)
+        let isTrade = type == "Buy" || type == "Sell"
+        guard isTrade ? (quantity > 0 && price > 0 && !symbol.isEmpty) : (amount > 0 || quantity > 0 || !action.isEmpty) else { return nil }
+        let note = [action, currency].filter { !$0.isEmpty }.joined(separator: " · ")
+        return ImportedEvent(id: Trading212CSV.stableID(row), symbol: symbol, name: name, type: type,
+                             date: date, units: quantity, price: price, fee: fee,
+                             cashAmount: amount, notes: note)
+    }
+
+    private func makeAPIEvent(_ row: [String: Any], forcedType: String?) -> ImportedEvent? {
+        let order = row["order"] as? [String: Any] ?? row
+        let fill = row["fill"] as? [String: Any] ?? row
+        let instrument = order["instrument"] as? [String: Any] ?? row["instrument"] as? [String: Any] ?? [:]
+        let tickerValue = string(order, keys: ["ticker", "symbol"])
+        let ticker = tickerValue.isEmpty ? string(instrument, keys: ["ticker", "symbol"]) : tickerValue
+        let instrumentName = string(instrument, keys: ["name"])
+        let nameValue = string(order, keys: ["name", "instrumentName", "displayName"])
+        let name = nameValue.isEmpty ? instrumentName : nameValue
+        let side = string(order, keys: ["side", "action", "transactionType"])
+        let rawType = side.isEmpty ? string(fill, keys: ["type", "action", "side"]) : side
+        let type: String
+        if let forcedType { type = forcedType }
+        else {
+            let lower = rawType.lowercased()
+            if lower.contains("buy") { type = "Buy" }
+            else if lower.contains("sell") { type = "Sell" }
+            else if lower.contains("dividend") { type = "Dividend" }
+            else if lower.contains("deposit") { type = "Deposit" }
+            else if lower.contains("withdraw") { type = "Withdrawal" }
+            else if lower.contains("interest") { type = "Interest" }
+            else if lower.contains("fee") || lower.contains("charge") { type = "Fee" }
+            else if lower.contains("transfer") { type = "Transfer" }
+            else if lower.contains("convert") || lower.contains("exchange") { type = "Currency conversion" }
+            else { type = "Other" }
+        }
+        let quantity = abs(numeric(fill, keys: ["quantity", "filledQuantity", "shares", "units"])) > 0
+            ? abs(numeric(fill, keys: ["quantity", "filledQuantity", "shares", "units"]))
+            : abs(numeric(order, keys: ["filledQuantity", "quantity", "shares", "units"]))
+        let instrumentPrice = abs(numeric(fill, keys: ["price", "fillPrice", "pricePerShare"])) > 0
+            ? abs(numeric(fill, keys: ["price", "fillPrice", "pricePerShare"]))
+            : abs(numeric(order, keys: ["fillPrice", "price", "pricePerShare", "averagePrice"]))
+        let walletImpact = fill["walletImpact"] as? [String: Any] ?? [:]
+        let accountCashImpact = abs(numeric(walletImpact, keys: ["netValue"]))
+        let price = quantity > 0 && accountCashImpact > 0
+            ? accountCashImpact / quantity
+            : instrumentPrice
+        let fee = abs(numeric(fill, keys: ["fee", "fees", "commission"]))
+        let amount = abs(numeric(row, keys: ["amount", "total", "cashAmount", "dividend", "result"])) > 0
+            ? abs(numeric(row, keys: ["amount", "total", "cashAmount", "dividend", "result"]))
+            : abs(numeric(walletImpact, keys: ["netValue"]))
+        var date = apiDate(fill, keys: ["filledAt", "dateTime", "paidOn", "time", "date", "createdAt", "timestamp"])
+        if date.timeIntervalSince1970 < 1_000_000 {
+            let fallbackDate = apiDate(order, keys: ["createdAt", "dateTime", "time", "date", "timestamp"])
+            date = fallbackDate.timeIntervalSince1970 < 1_000_000 ? .now : fallbackDate
+        }
+        let rawID = string(fill, keys: ["id", "reference", "transactionId"]).isEmpty
+            ? string(order, keys: ["id", "orderId", "reference", "transactionId"])
+            : string(fill, keys: ["id", "reference", "transactionId"])
+        let fallback = "\(ticker)|\(rawType)|\(date.timeIntervalSince1970)|\(quantity)|\(price)|\(amount)"
+        let id = rawID.isEmpty ? SHA256.hash(data: Data(fallback.utf8)).map { String(format: "%02x", $0) }.joined() : rawID
+        let symbol = normalizedTicker(ticker)
+        let isTrade = type == "Buy" || type == "Sell"
+        guard isTrade ? quantity > 0 : (amount > 0 || quantity > 0 || !rawType.isEmpty) else { return nil }
+        return ImportedEvent(id: id, symbol: symbol, name: name, type: type, date: date,
+                             units: quantity, price: price, fee: fee, cashAmount: amount,
+                             notes: "Imported from Trading 212 API")
+    }
+
+    private func string(_ row: [String: Any], keys: [String]) -> String {
+        for key in keys {
+            if let value = row[key] as? String, !value.isEmpty { return value }
+            if let value = row[key], !(value is NSNull), let number = value as? NSNumber { return number.stringValue }
+        }
+        return ""
+    }
+
+    private func numeric(_ row: [String: Any], keys: [String]) -> Double {
+        for key in keys {
+            if let value = row[key] as? NSNumber { return value.doubleValue }
+            if let value = row[key] as? String, let number = Double(value) { return number }
+        }
+        return 0
+    }
+
+    private func apiDate(_ row: [String: Any], keys: [String]) -> Date {
+        for key in keys {
+            if let value = row[key] as? NSNumber { return Date(timeIntervalSince1970: value.doubleValue / (value.doubleValue > 10_000_000_000 ? 1000 : 1)) }
+            if let value = row[key] as? String {
+                let formatter = ISO8601DateFormatter()
+                formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+                if let date = formatter.date(from: value) { return date }
+                formatter.formatOptions = [.withInternetDateTime]
+                if let date = formatter.date(from: value) { return date }
+                if let number = Double(value) { return Date(timeIntervalSince1970: number / (number > 10_000_000_000 ? 1000 : 1)) }
+            }
+        }
+        return .distantPast
+    }
+
+    private func normalizedTicker(_ ticker: String) -> String {
+        let trimmed = ticker.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return yahooSymbol(for: trimmed)
+    }
+
+    private func yahooSymbol(for ticker: String) -> String {
+        if ticker.hasSuffix("_US_EQ") { return String(ticker.dropLast(6)) }
+        if ticker.hasSuffix("_GB_EQ") { return String(ticker.dropLast(6)) + ".L" }
+        if ticker.hasSuffix("_DE_EQ") { return String(ticker.dropLast(6)) + ".DE" }
+        if ticker.hasSuffix("_NL_EQ") { return String(ticker.dropLast(6)) + ".AS" }
+        if ticker.hasSuffix("_FR_EQ") { return String(ticker.dropLast(6)) + ".PA" }
+        return ticker
+    }
+
+    private func inferAssetType(ticker: String, name: String) -> String {
+        let combined = (ticker + " " + name).uppercased()
+        if combined.contains("ETF") || combined.contains("UCITS") { return "ETFs" }
+        if combined.contains("CRYPTO") || combined.contains("BITCOIN") || combined.contains("ETHEREUM") { return "Crypto" }
+        return "Stocks"
+    }
+}

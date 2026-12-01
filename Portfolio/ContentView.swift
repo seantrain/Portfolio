@@ -54,6 +54,7 @@ struct ContentView: View {
 
 
     @State private var showingAddHolding = false
+    @State private var showingTrading212Import = false
     @State private var isRefreshingPrices = false
     @State private var priceRefreshMessage = "Market prices have not been refreshed yet."
     @State private var lastPriceRefresh: Date?
@@ -91,6 +92,13 @@ struct ContentView: View {
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Portfolio")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showingTrading212Import = true } label: {
+                        Image(systemName: "arrow.down.doc")
+                            .font(.headline)
+                    }
+                    .accessibilityLabel("Import from Trading 212")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showingAddHolding = true } label: {
                         Image(systemName: "plus")
@@ -101,6 +109,9 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showingAddHolding) {
                 AddHoldingView()
+            }
+            .sheet(isPresented: $showingTrading212Import) {
+                Trading212ImportView()
             }
             .task {
                 await refreshMarketPrices()
