@@ -3,7 +3,6 @@ import SwiftData
 import Charts
 
 private enum PerformanceRange: String, CaseIterable, Identifiable {
-    case oneHour = "1H"
     case oneDay = "1D"
     case oneWeek = "1W"
     case oneMonth = "1M"
@@ -17,7 +16,6 @@ private enum PerformanceRange: String, CaseIterable, Identifiable {
 
     func startDate(from now: Date = .now, calendar: Calendar = .current) -> Date? {
         switch self {
-        case .oneHour: return calendar.date(byAdding: .hour, value: -1, to: now)
         case .oneDay: return calendar.date(byAdding: .day, value: -1, to: now)
         case .oneWeek: return calendar.date(byAdding: .day, value: -7, to: now)
         case .oneMonth: return calendar.date(byAdding: .month, value: -1, to: now)
@@ -361,7 +359,7 @@ struct ContentView: View {
                         HStack(spacing: 5) {
                             Image(systemName: change >= 0 ? "arrow.up.right" : "arrow.down.right")
                             Text(change, format: .currency(code: "GBP"))
-                            Text("((percentage, specifier: "%.2f")%)")
+                            Text("\(percentage, specifier: "%.2f")%")
                         }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(change >= 0 ? .green : .red)
