@@ -8,6 +8,6 @@ struct PortfolioApp: App {
             ContentView()
                 .preferredColorScheme(.dark)
         }
-        .modelContainer(for: [Holding.self, PortfolioTransaction.self])
+        .modelContainer(for: [Holding.self, PortfolioTransaction.self, PortfolioSnapshot.self])
     }
 }

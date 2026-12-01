@@ -2,6 +2,36 @@ import SwiftUI
 import SwiftData
 import Charts
 
+private enum PerformanceRange: String, CaseIterable, Identifiable {
+    case oneHour = "1H"
+    case oneDay = "1D"
+    case oneWeek = "1W"
+    case oneMonth = "1M"
+    case threeMonths = "3M"
+    case sixMonths = "6M"
+    case yearToDate = "YTD"
+    case oneYear = "1Y"
+    case allTime = "All"
+
+    var id: String { rawValue }
+
+    func startDate(from now: Date = .now, calendar: Calendar = .current) -> Date? {
+        switch self {
+        case .oneHour: return calendar.date(byAdding: .hour, value: -1, to: now)
+        case .oneDay: return calendar.date(byAdding: .day, value: -1, to: now)
+        case .oneWeek: return calendar.date(byAdding: .day, value: -7, to: now)
+        case .oneMonth: return calendar.date(byAdding: .month, value: -1, to: now)
+        case .threeMonths: return calendar.date(byAdding: .month, value: -3, to: now)
+        case .sixMonths: return calendar.date(byAdding: .month, value: -6, to: now)
+        case .yearToDate:
+            let components = calendar.dateComponents([.year], from: now)
+            return calendar.date(from: DateComponents(year: components.year, month: 1, day: 1))
+        case .oneYear: return calendar.date(byAdding: .year, value: -1, to: now)
+        case .allTime: return nil
+        }
+    }
+}
+
 private enum AssetCategory: String, CaseIterable, Identifiable {
     case stocks = "Stocks"
     case etfs = "ETFs"
@@ -25,6 +55,12 @@ struct ContentView: View {
     @State private var isRefreshingPrices = false
     @State private var priceRefreshMessage = "Market prices have not been refreshed yet."
     @State private var lastPriceRefresh: Date?
+    @State private var selectedPerformanceRange: PerformanceRange = .oneDay
+
+    private var visibleSnapshots: [PortfolioSnapshot] {
+        guard let cutoff = selectedPerformanceRange.startDate() else { return snapshots }
+        return snapshots.filter { $0.capturedAt >= cutoff }
+    }
 
     private var totalValue: Double { holdings.reduce(0) { $0 + $1.marketValue } }
     private var totalCost: Double { holdings.reduce(0) { $0 + $1.costBasis } }
@@ -66,6 +102,12 @@ struct ContentView: View {
             }
             .task {
                 await refreshMarketPrices()
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 900_000_000_000)
+                    if !Task.isCancelled {
+                        await refreshMarketPrices()
+                    }
+                }
             }
         }
     }
@@ -181,6 +223,7 @@ struct ContentView: View {
             priceRefreshMessage = holdings.isEmpty
                 ? "Add a stock, ETF, index fund or crypto holding to fetch prices."
                 : "Cash and other assets keep their manually entered values."
+            recordPortfolioSnapshot()
             return
         }
 
@@ -208,6 +251,7 @@ struct ContentView: View {
         }
 
         lastPriceRefresh = .now
+        recordPortfolioSnapshot()
         let navNote = updatedVanguardFund ? " Vanguard Global All Cap is priced using its published daily NAV." : ""
         if failures.isEmpty {
             priceRefreshMessage = "Updated \(updated) holding\(updated == 1 ? "" : "s") in GBP." + navNote
@@ -277,22 +321,124 @@ struct ContentView: View {
 
     private var performanceSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeading("Performance", subtitle: "Your portfolio value over time")
-            VStack(alignment: .leading, spacing: 10) {
-                Image(systemName: "chart.xyaxis.line")
-                    .font(.title2)
-                    .foregroundStyle(.secondary)
-                Text("Historical performance is coming soon")
-                    .font(.subheadline.weight(.semibold))
-                Text("We'll start building your portfolio history once daily value snapshots are added. This keeps the chart accurate rather than estimating past performance.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            sectionHeading("Performance", subtitle: "Recorded portfolio value · GBP")
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(PerformanceRange.allCases) { range in
+                        Button {
+                            selectedPerformanceRange = range
+                        } label: {
+                            Text(range.rawValue)
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 8)
+                                .background(
+                                    selectedPerformanceRange == range ? Color.accentColor : Color(uiColor: .tertiarySystemBackground),
+                                    in: Capsule()
+                                )
+                                .foregroundStyle(selectedPerformanceRange == range ? .white : .primary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                if let latest = visibleSnapshots.last {
+                    Text(latest.totalValue, format: .currency(code: "GBP"))
+                        .font(.title2.bold())
+                        .contentTransition(.numericText())
+
+                    if visibleSnapshots.count >= 2,
+                       let first = visibleSnapshots.first {
+                        let change = latest.totalValue - first.totalValue
+                        let percentage = first.totalValue == 0 ? 0 : change / first.totalValue * 100
+                        HStack(spacing: 5) {
+                            Image(systemName: change >= 0 ? "arrow.up.right" : "arrow.down.right")
+                            Text(change, format: .currency(code: "GBP"))
+                            Text("((percentage, specifier: "%.2f")%)")
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(change >= 0 ? .green : .red)
+                    }
+
+                    if visibleSnapshots.count >= 2 {
+                        Chart(visibleSnapshots) { snapshot in
+                            AreaMark(
+                                x: .value("Time", snapshot.capturedAt),
+                                y: .value("Value", snapshot.totalValue)
+                            )
+                            .foregroundStyle(Color.accentColor.opacity(0.12))
+                            .interpolationMethod(.catmullRom)
+
+                            LineMark(
+                                x: .value("Time", snapshot.capturedAt),
+                                y: .value("Value", snapshot.totalValue)
+                            )
+                            .foregroundStyle(Color.accentColor)
+                            .lineStyle(StrokeStyle(lineWidth: 2.5))
+                            .interpolationMethod(.catmullRom)
+                        }
+                        .chartXAxis {
+                            AxisMarks(values: .automatic(desiredCount: 4))
+                        }
+                        .chartYAxis {
+                            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) {
+                                AxisValueLabel(format: .currency(code: "GBP").precision(.fractionLength(0)))
+                            }
+                        }
+                        .frame(height: 190)
+                    } else {
+                        Text("One snapshot recorded so far. More points will appear as prices refresh.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, minHeight: 130, alignment: .center)
+                    }
+
+                    Text("Last snapshot: " + latest.capturedAt.formatted(date: .abbreviated, time: .shortened))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                } else {
+                    Image(systemName: "chart.xyaxis.line")
+                        .font(.title2)
+                        .foregroundStyle(.secondary)
+                    Text("Building your portfolio history")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Snapshots are recorded when prices refresh. Keep the app open for regular 15-minute updates; iOS may pause refreshes in the background. Historical data starts with this version.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(17)
             .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
         }
+    }
+
+    @MainActor
+    private func recordPortfolioSnapshot() {
+        guard !holdings.isEmpty else { return }
+        let now = Date.now
+        var descriptor = FetchDescriptor<PortfolioSnapshot>(
+            sortBy: [SortDescriptor(\\PortfolioSnapshot.capturedAt, order: .reverse)]
+        )
+        descriptor.fetchLimit = 1
+
+        if let latest = try? modelContext.fetch(descriptor).first,
+           now.timeIntervalSince(latest.capturedAt) < 15 * 60 {
+            latest.capturedAt = now
+            latest.totalValue = totalValue
+            latest.totalCostBasis = totalCost
+        } else {
+            modelContext.insert(PortfolioSnapshot(
+                capturedAt: now,
+                totalValue: totalValue,
+                totalCostBasis: totalCost
+            ))
+        }
+        try? modelContext.save()
     }
 
     private var holdingsSection: some View {
@@ -663,7 +809,7 @@ private struct AddHoldingView: View {
         !symbol.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         (Double(units) ?? 0) > 0 &&
         (Double(averageBuyPrice) ?? -1) >= 0 &&
-        (Double(currentPrice) ?? -1) >= 0
+        (currentPrice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (Double(currentPrice) ?? -1) >= 0)
     }
 
     var body: some View {
@@ -682,7 +828,10 @@ private struct AddHoldingView: View {
                 Section("Position · GBP") {
                     TextField("Units", text: $units).keyboardType(.decimalPad)
                     TextField("Average buy price (£)", text: $averageBuyPrice).keyboardType(.decimalPad)
-                    TextField("Current price (£)", text: $currentPrice).keyboardType(.decimalPad)
+                    TextField("Current price (£) · optional", text: $currentPrice).keyboardType(.decimalPad)
+                    Text("Leave blank to fetch the current quote automatically for supported stocks, ETFs, index funds and crypto.") 
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
                 Section {
                     Text("For automatic quotes, enter Yahoo Finance symbols (for example VUAG.L, AAPL or ETH-GBP. For Vanguard FTSE Global All Cap, use VAFTGAG or ISIN GB00BD3RZ582; its daily NAV is sourced from Vanguard. Cash and other assets remain manual. Quotes are converted to GBP automatically.")
@@ -706,8 +855,10 @@ private struct AddHoldingView: View {
 
     private func saveHolding() {
         guard let unitsValue = Double(units),
-              let averageValue = Double(averageBuyPrice),
-              let currentValue = Double(currentPrice) else { return }
+              let averageValue = Double(averageBuyPrice) else { return }
+        let currentValue = currentPrice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? 0
+            : (Double(currentPrice) ?? 0)
 
         if let holding {
             holding.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
