@@ -77,16 +77,14 @@ private enum Trading212Keychain {
         }
     }
 
-    static func deleteAll() {
-        for account in ["apiKey", "apiSecret"] {
-            let query: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: service,
-                kSecAttrAccount as String: account,
-                kSecAttrSynchronizable as String: false
-            ]
-            SecItemDelete(query as CFDictionary)
-        }
+    static func delete(account: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecAttrSynchronizable as String: false
+        ]
+        SecItemDelete(query as CFDictionary)
     }
 }
 
@@ -283,13 +281,25 @@ struct Trading212ImportView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
-    @State private var apiKey = Trading212Keychain.read("apiKey")
-    @State private var apiSecret = Trading212Keychain.read("apiSecret")
+    let accountType: String
+    private var credentialNamespace: String { accountType == "Stocks ISA" ? "stocksISA" : "stocksGIA" }
+    private var apiSource: String { accountType == "Stocks ISA" ? "Trading212-ISA" : "Trading212" }
+    @State private var apiKey: String
+    @State private var apiSecret: String
     @State private var isBusy = false
     @State private var statusMessage = "Import your Trading 212 history or connect the read-only API."
     @State private var showingFilePicker = false
     @State private var selectedMode = "CSV"
     @Query(sort: \PortfolioTransaction.date, order: .reverse) private var allTransactions: [PortfolioTransaction]
+
+    init(accountType: String = "Stocks GIA") {
+        self.accountType = accountType
+        let namespace = accountType == "Stocks ISA" ? "stocksISA" : "stocksGIA"
+        let savedKey = Trading212Keychain.read(namespace + ".apiKey")
+        let savedSecret = Trading212Keychain.read(namespace + ".apiSecret")
+        _apiKey = State(initialValue: savedKey.isEmpty && accountType != "Stocks ISA" ? Trading212Keychain.read("apiKey") : savedKey)
+        _apiSecret = State(initialValue: savedSecret.isEmpty && accountType != "Stocks ISA" ? Trading212Keychain.read("apiSecret") : savedSecret)
+    }
 
     var body: some View {
         NavigationStack {
@@ -326,7 +336,12 @@ struct Trading212ImportView: View {
                         }
                         .disabled(isBusy || apiKey.isEmpty || apiSecret.isEmpty)
                         Button("Forget saved API credentials", role: .destructive) {
-                            Trading212Keychain.deleteAll()
+                            Trading212Keychain.delete(account: credentialNamespace + ".apiKey")
+                            Trading212Keychain.delete(account: credentialNamespace + ".apiSecret")
+                            if accountType != "Stocks ISA" {
+                                Trading212Keychain.delete(account: "apiKey")
+                                Trading212Keychain.delete(account: "apiSecret")
+                            }
                             apiKey = ""
                             apiSecret = ""
                             statusMessage = "Saved API credentials removed from this iPhone."
@@ -428,26 +443,26 @@ struct Trading212ImportView: View {
         isBusy = true
         defer { isBusy = false }
         do {
-            try Trading212Keychain.save(apiKey, account: "apiKey")
-            try Trading212Keychain.save(apiSecret, account: "apiSecret")
+            try Trading212Keychain.save(apiKey, account: credentialNamespace + ".apiKey")
+            try Trading212Keychain.save(apiSecret, account: credentialNamespace + ".apiSecret")
             let payload = try await Trading212APIClient(apiKey: apiKey, apiSecret: apiSecret).download()
             if let currency = (payload.summary["currencyCode"] as? String) ?? (payload.summary["currency"] as? String),
                !currency.isEmpty, currency.uppercased() != "GBP" {
                 throw Trading212ImportError.unsupportedCurrency(currency)
             }
 
-            let holdingCount = upsertAPIHoldings(payload.positions)
+            let holdingCount = upsertAPIHoldings(payload.positions, source: apiSource)
             var events: [ImportedEvent] = []
             events += payload.orders.compactMap { makeAPIEvent($0, forcedType: nil) }
             events += payload.dividends.compactMap { makeAPIEvent($0, forcedType: "Dividend") }
             events += payload.cashTransactions.compactMap { makeAPIEvent($0, forcedType: nil) }
-            let result = try importEvents(events, source: "Trading212 API")
+            let result = try importEvents(events, source: apiSource + " API")
             let cashDetails = payload.summary["cash"] as? [String: Any] ?? [:]
             let cash = numeric(cashDetails, keys: ["availableToTrade"]) +
                 numeric(cashDetails, keys: ["inPies"]) +
                 numeric(cashDetails, keys: ["reservedForOrders"])
             if cash > 0 {
-                upsertCashHolding(cash)
+                upsertCashHolding(cash, source: apiSource)
             }
             statusMessage = "API sync complete. \(holdingCount) open positions synchronised. " + result.summary
         } catch {
@@ -468,6 +483,7 @@ struct Trading212ImportView: View {
                 continue
             }
             seen.insert(event.id)
+            let scopedImportID = source == "Trading212 API" ? event.id : source + ":" + event.id
             modelContext.insert(PortfolioTransaction(
                 holdingSymbol: event.symbol.isEmpty ? "T212-CASH" : event.symbol,
                 holdingName: event.name.isEmpty ? "Trading 212 account" : event.name,
@@ -479,7 +495,7 @@ struct Trading212ImportView: View {
                 cashAmount: event.cashAmount,
                 notes: event.notes,
                 importSource: source,
-                importID: event.id
+                importID: scopedImportID
             ))
             result.transactions += 1
         }
@@ -488,7 +504,7 @@ struct Trading212ImportView: View {
     }
 
     @MainActor
-    private func upsertAPIHoldings(_ positions: [[String: Any]]) -> Int {
+    private func upsertAPIHoldings(_ positions: [[String: Any]], source: String) -> Int {
         var count = 0
         var seenTickers = Set<String>()
         for position in positions {
@@ -509,8 +525,7 @@ struct Trading212ImportView: View {
             let average = accountCost > 0 ? accountCost / quantity : numeric(position, keys: ["averagePricePaid", "averagePrice", "averageBuyPrice"])
             let current = accountValue > 0 ? accountValue / quantity : numeric(position, keys: ["currentPrice", "price", "currentValuePerShare"])
             let matches = (try? modelContext.fetch(FetchDescriptor<Holding>())) ?? []
-            if let holding = matches.first(where: { $0.externalSource == "Trading212" && $0.externalID == ticker }) ??
-                matches.first(where: { $0.symbol.caseInsensitiveCompare(symbol) == .orderedSame }) {
+            if let holding = matches.first(where: { $0.externalSource == source && $0.externalID == ticker }) {
                 holding.name = name
                 holding.symbol = symbol
                 holding.units = quantity
@@ -518,17 +533,18 @@ struct Trading212ImportView: View {
                 if current > 0 { holding.currentPrice = current }
                 holding.currency = "GBP"
                 holding.updatedAt = .now
-                holding.externalSource = "Trading212"
+                holding.externalSource = source
                 holding.externalID = ticker
+                holding.accountType = accountType == "Stocks ISA" ? "Stocks ISA" : nil
             } else {
                 modelContext.insert(Holding(name: name, symbol: symbol, assetType: inferAssetType(ticker: ticker, name: name),
                                             units: quantity, averageBuyPrice: average, currentPrice: current,
-                                            externalSource: "Trading212", externalID: ticker))
+                                            externalSource: source, externalID: ticker, accountType: accountType == "Stocks ISA" ? "Stocks ISA" : nil))
             }
             count += 1
         }
         let all = (try? modelContext.fetch(FetchDescriptor<Holding>())) ?? []
-        for holding in all where holding.externalSource == "Trading212" {
+        for holding in all where holding.externalSource == source {
             if let ticker = holding.externalID, !seenTickers.contains(ticker) {
                 modelContext.delete(holding)
             }
@@ -538,17 +554,18 @@ struct Trading212ImportView: View {
     }
 
     @MainActor
-    private func upsertCashHolding(_ cash: Double) {
+    private func upsertCashHolding(_ cash: Double, source: String) {
         let all = (try? modelContext.fetch(FetchDescriptor<Holding>())) ?? []
-        if let holding = all.first(where: { $0.externalSource == "Trading212" && $0.externalID == "CASH" }) {
+        if let holding = all.first(where: { $0.externalSource == source && $0.externalID == "CASH" }) {
             holding.units = cash
             holding.averageBuyPrice = 1
             holding.currentPrice = 1
             holding.updatedAt = .now
+            holding.accountType = accountType == "Stocks ISA" ? "Stocks ISA" : nil
         } else {
             modelContext.insert(Holding(name: "Trading 212 cash", symbol: "T212-CASH", assetType: "Cash",
                                         units: cash, averageBuyPrice: 1, currentPrice: 1,
-                                        externalSource: "Trading212", externalID: "CASH"))
+                                        externalSource: source, externalID: "CASH", accountType: accountType == "Stocks ISA" ? "Stocks ISA" : nil))
         }
         try? modelContext.save()
     }

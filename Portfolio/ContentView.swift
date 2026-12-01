@@ -73,11 +73,11 @@ struct ContentView: View {
                 .tabItem { Label("Overview", systemImage: PortfolioTab.overview.symbol) }
 
             HoldingSectionView(title: "Stocks", account: "Stocks GIA", holdings: holdings,
-                               allowImport: true)
+                               allowImport: true, accountType: "Stocks GIA")
                 .tabItem { Label("Stocks", systemImage: PortfolioTab.stocks.symbol) }
 
             HoldingSectionView(title: "Stocks ISA", account: "Stocks ISA", holdings: holdings,
-                               allowImport: false)
+                               allowImport: true, accountType: "Stocks ISA")
                 .tabItem { Label("Stocks ISA", systemImage: PortfolioTab.stocksISA.symbol) }
 
             CashTabView(accounts: cashAccounts)
@@ -252,6 +252,7 @@ private struct HoldingSectionView: View {
     let account: String
     let holdings: [Holding]
     let allowImport: Bool
+    let accountType: String
     @State private var showingAdd = false
     @State private var showingImport = false
 
@@ -293,8 +294,8 @@ private struct HoldingSectionView: View {
                 if allowImport {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { showingImport = true } label: {
-                            Image(systemName: "arrow.down.doc")
-                        }.accessibilityLabel("Import from Trading 212")
+                            Image(systemName: "square.and.arrow.down")
+                        }.accessibilityLabel("Import account data")
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -306,7 +307,7 @@ private struct HoldingSectionView: View {
                 AddHoldingView(defaultAccount: account == "Crypto" ? "Stocks GIA" : account,
                                cryptoOnly: account == "Crypto")
             }
-            .sheet(isPresented: $showingImport) { Trading212ImportView() }
+            .sheet(isPresented: $showingImport) { Trading212ImportView(accountType: accountType) }
         }
     }
 }
