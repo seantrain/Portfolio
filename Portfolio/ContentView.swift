@@ -398,7 +398,7 @@ struct ContentView: View {
         case .overview:
             OverviewTabView(holdings: holdings, cashAccounts: cashAccounts, properties: properties,
                             snapshots: snapshots, totalValue: totalValue, pensionValue: pensionValue, isRefreshing: isRefreshing,
-                            refreshAction: { await refreshPrices(force: true) }, onShowPension: { selectedTab = .pension })
+                            isNumbersHidden: $isNumbersHidden, refreshAction: { await refreshPrices(force: true) }, onShowPension: { selectedTab = .pension })
         case .stocks:
             HoldingSectionView(title: tab.rawValue, account: "Stocks GIA", holdings: holdings,
                                snapshots: snapshots, allowImport: true, accountType: "Stocks GIA",
@@ -572,6 +572,7 @@ private struct OverviewTabView: View {
     let totalValue: Double
     let pensionValue: Double
     let isRefreshing: Bool
+    @Binding var isNumbersHidden: Bool
     let refreshAction: () async -> Void
     let onShowPension: () -> Void
     @State private var showingSettings = false
