@@ -15,6 +15,7 @@ final class Holding {
     var externalID: String? = nil
     var accountType: String? = nil
     var platformName: String? = nil
+    var manualValue: Double? = nil
 
     init(name: String, symbol: String, assetType: String, units: Double,
          averageBuyPrice: Double, currentPrice: Double, currency: String = "GBP",
@@ -34,8 +35,8 @@ final class Holding {
         self.platformName = platformName
     }
 
-    var marketValue: Double { units * currentPrice }
-    var costBasis: Double { units * averageBuyPrice }
+    var marketValue: Double { manualValue ?? units * currentPrice }
+    var costBasis: Double { manualValue ?? units * averageBuyPrice }
     var profitLoss: Double { marketValue - costBasis }
     var profitLossPercentage: Double {
         guard costBasis != 0 else { return 0 }

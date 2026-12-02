@@ -405,7 +405,7 @@ struct ContentView: View {
             }
         }
         guard !isRefreshing, !Task.isCancelled else { return }
-        let eligible = holdings.filter { $0.assetType != "Cash" && $0.assetType != "Other" }
+        let eligible = holdings.filter { $0.assetType != "Cash" && $0.assetType != "Other" && $0.assetType != "Managed funds" }
         guard !eligible.isEmpty else {
             recordSnapshot()
             return
@@ -1082,8 +1082,8 @@ private struct HoldingRow: View {
                 .overlay { Text(String(holding.symbol.prefix(2)).uppercased()).font(.caption.bold()).foregroundStyle(Color.accentColor) }
             VStack(alignment: .leading, spacing: 4) {
                 Text(holding.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Text("\(holding.symbol) · \(holding.assetType)").font(.caption).foregroundStyle(.secondary)
-                Text("\(holding.units.formatted()) units").font(.caption2).foregroundStyle(.tertiary)
+                Text(holding.assetType == "Managed funds" ? "Managed fund" : "\(holding.symbol) · \(holding.assetType)").font(.caption).foregroundStyle(.secondary)
+                if holding.units > 0 { Text("\(holding.units.formatted()) units").font(.caption2).foregroundStyle(.tertiary) }
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 4) {
@@ -1114,9 +1114,11 @@ private struct HoldingDetailView: View {
         List {
             Section("Position") {
                 LabeledContent("Market value", value: holding.marketValue.formatted(.currency(code: "GBP")))
-                LabeledContent("Units", value: holding.units.formatted())
-                LabeledContent("Average buy price", value: holding.averageBuyPrice.formatted(.currency(code: "GBP")))
-                LabeledContent("Current price", value: holding.currentPrice.formatted(.currency(code: "GBP")))
+                if holding.units > 0 { LabeledContent("Units", value: holding.units.formatted()) }
+                if holding.assetType != "Managed funds" || holding.units > 0 {
+                    LabeledContent("Average buy price", value: holding.averageBuyPrice.formatted(.currency(code: "GBP")))
+                    LabeledContent("Current price", value: holding.currentPrice.formatted(.currency(code: "GBP")))
+                }
                 LabeledContent("Cost basis", value: holding.costBasis.formatted(.currency(code: "GBP")))
                 LabeledContent("Account", value: holding.assetType == "Crypto" ? "Crypto" : (holding.accountType ?? "Stocks GIA"))
                 LabeledContent(holding.assetType == "Crypto" ? "Exchange / wallet" : "Brokerage",
@@ -1197,6 +1199,7 @@ private struct AddHoldingView: View {
     @State private var units: String
     @State private var averagePrice: String
     @State private var currentPrice: String
+    @State private var totalValue: String
 
     init(holding: Holding? = nil, defaultAccount: String = "Stocks GIA", cryptoOnly: Bool = false) {
         self.holding = holding
@@ -1209,13 +1212,16 @@ private struct AddHoldingView: View {
         _units = State(initialValue: holding.map { String($0.units) } ?? "")
         _averagePrice = State(initialValue: holding.map { String($0.averageBuyPrice) } ?? "")
         _currentPrice = State(initialValue: holding.map { String($0.currentPrice) } ?? "")
+        _totalValue = State(initialValue: holding?.manualValue.map { String($0) } ?? "")
     }
 
+    private var isManagedFund: Bool { !cryptoOnly && category == "Managed funds" }
+    private var usesTotalValue: Bool { isManagedFund && units.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var canSave: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        !symbol.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        (Double(units) ?? 0) > 0 && (Double(averagePrice) ?? -1) >= 0 &&
-        (currentPrice.isEmpty || (Double(currentPrice) ?? -1) >= 0)
+        (isManagedFund
+            ? (usesTotalValue ? (Double(totalValue) ?? -1) >= 0 : (Double(units) ?? 0) > 0 && (Double(currentPrice) ?? -1) >= 0)
+            : (!symbol.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (Double(units) ?? 0) > 0 && (Double(averagePrice) ?? -1) >= 0 && (currentPrice.isEmpty || (Double(currentPrice) ?? -1) >= 0)))
     }
 
     var body: some View {
@@ -1223,12 +1229,15 @@ private struct AddHoldingView: View {
             Form {
                 Section("Asset") {
                     TextField("Name", text: $name)
-                    TextField("Ticker / symbol", text: $symbol).textInputAutocapitalization(.characters)
+                    if !isManagedFund { TextField("Ticker / symbol", text: $symbol).textInputAutocapitalization(.characters) }
                     if cryptoOnly {
                         LabeledContent("Asset type", value: "Crypto")
                     } else {
                         Picker("Asset type", selection: $category) {
-                            ForEach(["Stocks", "ETFs", "Index funds"], id: \.self) { Text($0).tag($0) }
+                            ForEach(["Stocks", "ETFs", "Index funds", "Managed funds"], id: \.self) { Text($0).tag($0) }
+                        }
+                        .onChange(of: category) { _, newValue in
+                            if newValue == "Managed funds" { symbol = ""; currentPrice = ""; averagePrice = "" }
                         }
                         Picker("Account", selection: $account) {
                             Text("Stocks GIA").tag("Stocks GIA")
@@ -1239,11 +1248,23 @@ private struct AddHoldingView: View {
                         .textInputAutocapitalization(.words)
                 }
                 Section("Position · GBP") {
-                    TextField("Units", text: $units).keyboardType(.decimalPad)
-                    TextField("Average buy price (£)", text: $averagePrice).keyboardType(.decimalPad)
-                    TextField("Current price (£) · optional", text: $currentPrice).keyboardType(.decimalPad)
-                    Text("Leave current price blank to fetch a supported market quote automatically.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    if isManagedFund {
+                        TextField("Units (optional)", text: $units).keyboardType(.decimalPad)
+                        if usesTotalValue {
+                            TextField("Total value (£)", text: $totalValue).keyboardType(.decimalPad)
+                            Text("Enter a total valuation when the fund is not tracked by units. No ticker or market lookup is required.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        } else {
+                            TextField("Average buy price (£) · optional", text: $averagePrice).keyboardType(.decimalPad)
+                            TextField("Current price per unit (£)", text: $currentPrice).keyboardType(.decimalPad)
+                        }
+                    } else {
+                        TextField("Units", text: $units).keyboardType(.decimalPad)
+                        TextField("Average buy price (£)", text: $averagePrice).keyboardType(.decimalPad)
+                        TextField("Current price (£) · optional", text: $currentPrice).keyboardType(.decimalPad)
+                        Text("Leave current price blank to fetch a supported market quote automatically.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
             }
             .navigationTitle(holding == nil ? "Add holding" : "Edit holding")
@@ -1258,25 +1279,31 @@ private struct AddHoldingView: View {
     }
 
     private func save() {
-        guard let quantity = Double(units), let average = Double(averagePrice) else { return }
-        let price = currentPrice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : (Double(currentPrice) ?? 0)
+        let managedTotal = usesTotalValue ? Double(totalValue) : nil
+        let quantity = isManagedFund && usesTotalValue ? 0 : (Double(units) ?? 0)
+        let average = isManagedFund ? (Double(averagePrice) ?? 0) : (Double(averagePrice) ?? 0)
+        let price = isManagedFund && usesTotalValue ? 0 : (Double(currentPrice) ?? 0)
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanSymbol = isManagedFund ? "" : symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let cleanPlatform = platformName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : platformName.trimmingCharacters(in: .whitespacesAndNewlines)
         if let holding {
-            holding.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            holding.symbol = symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            holding.name = cleanName
+            holding.symbol = cleanSymbol
             holding.assetType = cryptoOnly ? "Crypto" : category
             holding.accountType = cryptoOnly ? nil : account
-            holding.platformName = platformName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : platformName.trimmingCharacters(in: .whitespacesAndNewlines)
+            holding.platformName = cleanPlatform
             holding.units = quantity
-            holding.averageBuyPrice = average
-            holding.currentPrice = price
+            holding.averageBuyPrice = managedTotal ?? average
+            holding.currentPrice = managedTotal ?? price
+            holding.manualValue = managedTotal
             holding.updatedAt = .now
         } else {
-            modelContext.insert(Holding(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                symbol: symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+            let newHolding = Holding(name: cleanName, symbol: cleanSymbol,
                 assetType: cryptoOnly ? "Crypto" : category, units: quantity,
-                averageBuyPrice: average, currentPrice: price,
-                accountType: cryptoOnly ? nil : account,
-                platformName: platformName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : platformName.trimmingCharacters(in: .whitespacesAndNewlines)))
+                averageBuyPrice: managedTotal ?? average, currentPrice: managedTotal ?? price,
+                accountType: cryptoOnly ? nil : account, platformName: cleanPlatform)
+            newHolding.manualValue = managedTotal
+            modelContext.insert(newHolding)
         }
         dismiss()
     }
