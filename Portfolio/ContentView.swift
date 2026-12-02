@@ -511,6 +511,15 @@ private struct OverviewTabView: View {
     private var crypto: Double { holdings.filter { $0.assetType == "Crypto" }.reduce(0) { $0 + $1.marketValue } }
     private var cash: Double { cashAccounts.reduce(0) { $0 + $1.netBalance } }
     private var equity: Double { properties.reduce(0) { $0 + $1.equity } }
+    private var sortedBreakdown: [(title: String, value: Double, icon: String)] {
+        [
+            ("Stocks · GIA", stocks, "chart.line.uptrend.xyaxis"),
+            ("Stocks ISA", isa, "building.columns"),
+            ("Cash", cash, "banknote"),
+            ("Crypto", crypto, "bitcoinsign.circle"),
+            ("Property & valuables", equity, "house")
+        ].sorted { $0.value > $1.value }
+    }
     private var historyPoints: [PortfolioHistoryPoint] {
         snapshots.compactMap { point in
             guard let stocks = point.stocksValue, let isa = point.stocksISAValue,
@@ -533,11 +542,9 @@ private struct OverviewTabView: View {
                     .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
                     VStack(alignment: .leading, spacing: 14) {
                         Text("Portfolio breakdown").font(.title3.bold())
-                        breakdownRow("Stocks · GIA", value: stocks, total: totalValue, icon: "chart.line.uptrend.xyaxis")
-                        breakdownRow("Stocks ISA", value: isa, total: totalValue, icon: "building.columns")
-                        breakdownRow("Cash", value: cash, total: totalValue, icon: "banknote")
-                        breakdownRow("Crypto", value: crypto, total: totalValue, icon: "bitcoinsign.circle")
-                        breakdownRow("Property & valuables", value: equity, total: totalValue, icon: "house")
+                        ForEach(sortedBreakdown, id: \.title) { item in
+                            breakdownRow(item.title, value: item.value, total: totalValue, icon: item.icon)
+                        }
                     }
                     .padding(17).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
                     PortfolioHistoryChart(title: "Overall portfolio history", points: historyPoints)

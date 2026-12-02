@@ -471,17 +471,70 @@ struct Trading212ImportView: View {
         }
     }
 
+    private func canonicalDividendTicker(_ value: String) -> String {
+        var ticker = value.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        for suffix in [".L", ".DE", ".AS", ".PA", ".US"] where ticker.hasSuffix(suffix) {
+            ticker = String(ticker.dropLast(suffix.count))
+            break
+        }
+        for suffix in ["_GB_EQ", "_US_EQ", "_DE_EQ", "_NL_EQ", "_FR_EQ"] where ticker.hasSuffix(suffix) {
+            ticker = String(ticker.dropLast(suffix.count))
+            break
+        }
+        return ticker.filter { $0.isLetter || $0.isNumber }
+    }
+
+    private func dividendHoldingSymbol(for event: ImportedEvent, holdings: [Holding]) -> String {
+        let accountHoldings = holdings.filter {
+            $0.assetType != "Crypto" && ($0.accountType ?? "Stocks GIA") == accountType
+        }
+        if let exact = accountHoldings.first(where: {
+            $0.symbol.caseInsensitiveCompare(event.symbol) == .orderedSame
+        }) {
+            return exact.symbol
+        }
+
+        // Trading 212 uses exchange-qualified tickers (for example RR_GB_EQ),
+        // while manually-created holdings may use RR or Yahoo's RR.L format.
+        // Only use a shortened ticker when it identifies one holding in this account.
+        let key = canonicalDividendTicker(event.symbol)
+        let tickerMatches = accountHoldings.filter { canonicalDividendTicker($0.symbol) == key }
+        if tickerMatches.count == 1, let match = tickerMatches.first {
+            return match.symbol
+        }
+
+        // Instrument names are a safer fallback when a broker changes ticker format.
+        let nameKey = event.name.lowercased().filter { $0.isLetter || $0.isNumber }
+        if nameKey.count >= 5 {
+            let nameMatches = accountHoldings.filter {
+                let holdingName = $0.name.lowercased().filter { $0.isLetter || $0.isNumber }
+                return holdingName == nameKey || holdingName.contains(nameKey) || nameKey.contains(holdingName)
+            }
+            if nameMatches.count == 1, let match = nameMatches.first {
+                return match.symbol
+            }
+        }
+        return event.symbol
+    }
+
     @MainActor
     private func syncAPIDividends(_ rows: [[String: Any]]) -> Int {
-        // Trading 212's dividend endpoint supplies ticker, instrument.name, amount,
-        // paidOn and reference. makeAPIEvent maps those fields into the common event.
+        // Trading 212 dividends include an exchange-qualified ticker, instrument name,
+        // account-currency amount, paidOn date and reference.
         var existing = (try? modelContext.fetch(FetchDescriptor<DividendPayment>())) ?? []
+        let holdings = (try? modelContext.fetch(FetchDescriptor<Holding>())) ?? []
         var seenIDs = Set<String>()
         var synced = 0
         for row in rows {
             guard let event = makeAPIEvent(row, forcedType: "Dividend"),
                   !event.symbol.isEmpty, event.cashAmount > 0,
                   seenIDs.insert(event.id).inserted else { continue }
+
+            let matchedSymbol = dividendHoldingSymbol(for: event, holdings: holdings)
+            let matchedHolding = holdings.first {
+                $0.symbol == matchedSymbol && ($0.accountType ?? "Stocks GIA") == accountType
+            }
+            let matchedName = matchedHolding?.name ?? (event.name.isEmpty ? matchedSymbol : event.name)
 
             // Include newly inserted rows in the lookup so duplicate records within
             // the same paginated API response cannot create duplicate payments.
@@ -491,15 +544,15 @@ struct Trading212ImportView: View {
                 $0.accountType == accountType
             }
             if let match {
-                match.holdingSymbol = event.symbol
-                match.holdingName = event.name.isEmpty ? event.symbol : event.name
+                match.holdingSymbol = matchedSymbol
+                match.holdingName = matchedName
                 match.paymentDate = event.date
                 match.amount = event.cashAmount
                 match.notes = event.notes
             } else {
                 let payment = DividendPayment(
-                    holdingSymbol: event.symbol,
-                    holdingName: event.name.isEmpty ? event.symbol : event.name,
+                    holdingSymbol: matchedSymbol,
+                    holdingName: matchedName,
                     accountType: accountType,
                     paymentDate: event.date,
                     amount: event.cashAmount,
