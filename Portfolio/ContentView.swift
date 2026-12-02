@@ -540,6 +540,14 @@ private struct OverviewTabView: View {
                     }
                     .padding(20).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("LIQUID ASSETS").font(.caption.weight(.bold)).tracking(1.1).foregroundStyle(.secondary)
+                        Text(stocks + isa + cash + crypto, format: .currency(code: "GBP"))
+                            .font(.system(size: 30, weight: .bold, design: .rounded)).minimumScaleFactor(0.65).lineLimit(1)
+                        Text("Stocks · GIA, Stocks ISA, cash and crypto").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
                     VStack(alignment: .leading, spacing: 14) {
                         Text("Portfolio breakdown").font(.title3.bold())
                         ForEach(sortedBreakdown, id: \.title) { item in
