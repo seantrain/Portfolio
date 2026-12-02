@@ -695,6 +695,7 @@ private struct OverviewTabView: View {
 
 
 private struct PensionTabView: View {
+    @Environment(\.portfolioNumbersHidden) private var numbersHidden
     let pension: PensionBalance?
     let snapshots: [PortfolioSnapshot]
     @State private var showingEdit = false
@@ -708,8 +709,10 @@ private struct PensionTabView: View {
                             .font(.system(size: 32, weight: .bold, design: .rounded))
                         Text("Total pension value").font(.caption).foregroundStyle(.secondary)
                     }.padding(.vertical, 6)
-                    Button { showingEdit = true } label: {
-                        Label(pension == nil ? "Add pension value" : "Update pension value", systemImage: "pencil")
+                    if !numbersHidden {
+                        Button { showingEdit = true } label: {
+                            Label(pension == nil ? "Add pension value" : "Update pension value", systemImage: "pencil")
+                        }
                     }
                 }
                 Section {
@@ -723,7 +726,11 @@ private struct PensionTabView: View {
                 }
             }
             .navigationTitle("Pension")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showingEdit = true } label: { Image(systemName: "pencil") } } }
+            .toolbar {
+                if !numbersHidden {
+                    ToolbarItem(placement: .topBarTrailing) { Button { showingEdit = true } label: { Image(systemName: "pencil") } }
+                }
+            }
             .sheet(isPresented: $showingEdit) { PensionValueFormView(pension: pension) }
         }
     }
@@ -1066,6 +1073,7 @@ private struct HoldingSectionView: View {
     }
 }
 private struct BrokerageFolderRow: View {
+    @Environment(\.portfolioNumbersHidden) private var numbersHidden
     let name: String
     let holdings: [Holding]
     private var value: Double { holdings.reduce(0) { $0 + $1.marketValue } }
@@ -1077,7 +1085,7 @@ private struct BrokerageFolderRow: View {
             Image(systemName: "folder.fill").font(.system(size: 27)).foregroundStyle(Color.accentColor)
                 .frame(width: 42, height: 42)
             VStack(alignment: .leading, spacing: 4) {
-                Text(name).font(.subheadline.weight(.semibold))
+                Text(numbersHidden ? "Hidden folder" : name).font(.subheadline.weight(.semibold))
                 PrivacyText(value: "\(holdings.count) stocks").font(.caption).foregroundStyle(.secondary)
                 Text("Overall profit / loss").font(.caption2).foregroundStyle(.tertiary)
             }
@@ -1094,6 +1102,7 @@ private struct BrokerageFolderRow: View {
 }
 
 private struct BrokerageFolderView: View {
+    @Environment(\.portfolioNumbersHidden) private var numbersHidden
     let name: String
     let holdings: [Holding]
     @State private var showingAdd = false
@@ -1125,12 +1134,14 @@ private struct BrokerageFolderView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle(name)
+        .navigationTitle(numbersHidden ? "Folder" : name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showingAdd = true } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Add holding to \(name)")
+                if !numbersHidden {
+                    Button { showingAdd = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("Add holding to \(name)")
+                }
             }
         }
         .sheet(isPresented: $showingAdd) {
@@ -1188,8 +1199,9 @@ private struct HoldingDetailView: View {
                 }
                 LabeledContent("Cost basis") { PrivacyText(value: holding.costBasis.formatted(.currency(code: "GBP"))) }
                 LabeledContent("Account", value: holding.assetType == "Crypto" ? "Crypto" : (holding.accountType ?? "Stocks GIA"))
-                LabeledContent(holding.assetType == "Crypto" ? "Exchange / wallet" : "Brokerage",
-                               value: holding.platformName?.isEmpty == false ? holding.platformName! : "Unassigned")
+                LabeledContent(holding.assetType == "Crypto" ? "Exchange / wallet" : "Brokerage") {
+                    Text(numbersHidden ? "Hidden" : (holding.platformName?.isEmpty == false ? holding.platformName! : "Unassigned"))
+                }
             }
             Section("Performance") {
                 LabeledContent("Profit / loss") { PrivacyText(value: holding.profitLoss.formatted(.currency(code: "GBP"))) }
@@ -1451,13 +1463,30 @@ private struct CashTabView: View {
         accounts.filter { !$0.isDebt && $0.accountType == "Premium Bonds" }
             .reduce(0) { $0 + projectedPremiumBondsPrize(for: $1, through: taxYearEnd) }
     }
-    private var sorted: [CashAccount] {
+    private func sortedAccounts(_ values: [CashAccount]) -> [CashAccount] {
         switch sort {
-        case .name: return accounts.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        case .value: return accounts.sorted { $0.netBalance > $1.netBalance }
+        case .name: return values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        case .value: return values.sorted { $0.netBalance > $1.netBalance }
         case .interestRate:
-            return accounts.sorted { ($0.interestRate ?? -Double.infinity) > ($1.interestRate ?? -Double.infinity) }
+            return values.sorted { ($0.interestRate ?? -Double.infinity) > ($1.interestRate ?? -Double.infinity) }
         }
+    }
+    private var groupedAccounts: [(title: String, accounts: [CashAccount])] {
+        let folders: [(String, [String])] = [
+            ("Debt", ["Overdraft", "Loan", "Credit card"]),
+            ("Regular savers", ["Regular savings"]),
+            ("Accessible savers", ["Accessible savings"]),
+            ("Fixed savers", ["Fixed savings"]),
+            ("Premium Bonds", ["Premium Bonds"]),
+            ("Current accounts", ["Current account"])
+        ]
+        let grouped = folders.compactMap { title, types -> (title: String, accounts: [CashAccount])? in
+            let matches = sortedAccounts(accounts.filter { types.contains($0.accountType) })
+            return matches.isEmpty ? nil : (title, matches)
+        }
+        let knownTypes = Set(folders.flatMap(\.1))
+        let other = sortedAccounts(accounts.filter { !knownTypes.contains($0.accountType) })
+        return grouped + (other.isEmpty ? [] : [("Other accounts", other)])
     }
     var body: some View {
         NavigationStack {
@@ -1483,38 +1512,44 @@ private struct CashTabView: View {
                         points: snapshots.compactMap { point in point.cashValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } })
                         .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 }
-                Section("Accounts") {
-                    Picker("Sort by", selection: $sort) {
+                Section {
+                    Picker("Sort accounts", selection: $sort) {
                         ForEach(CashSort.allCases) { option in Text(option.rawValue).tag(option) }
                     }
-                    ForEach(sorted) { account in
-                        NavigationLink { CashAccountDetailView(account: account) } label: {
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(account.name).font(.subheadline.weight(.semibold))
-                                    Text(account.accountType).font(.caption).foregroundStyle(.secondary)
-                                    HStack(spacing: 8) {
-                                        if !account.isDebt, let rate = account.interestRate { PrivacyText(value: String(format: "%.2f%% AER", rate)) }
-                                        if !account.isDebt, account.accountType != "Premium Bonds", account.accountType != "Current account", let maturity = account.maturityDate { Text("Matures \(maturity.formatted(date: .abbreviated, time: .omitted))") }
-                                    }.font(.caption2).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                VStack(alignment: .trailing, spacing: 3) {
-                                    PrivacyText(value: account.netBalance.formatted(.currency(code: "GBP")))
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(account.isDebt ? .red : .primary)
-                                    if !account.isDebt, let rate = account.interestRate, rate > 0 {
-                                        PrivacyText(value: "\(account.accountType == "Premium Bonds" ? "Est. prizes:" : "Est. interest:") \((account.accountType == "Premium Bonds" ? projectedPremiumBondsPrize(for: account, through: taxYearEnd) : projectedReturn(for: account, through: taxYearEnd)).formatted(.currency(code: "GBP")))")
-                                            .font(.caption2).foregroundStyle(.green)
+                }
+                ForEach(groupedAccounts, id: \.title) { folder in
+                    Section {
+                        ForEach(folder.accounts) { account in
+                            NavigationLink { CashAccountDetailView(account: account) } label: {
+                                HStack {
+                                    VStack(alignment: .leading) {
+                                        Text(account.name).font(.subheadline.weight(.semibold))
+                                        Text(account.accountType).font(.caption).foregroundStyle(.secondary)
+                                        HStack(spacing: 8) {
+                                            if !account.isDebt, let rate = account.interestRate { PrivacyText(value: String(format: "%.2f%% AER", rate)) }
+                                            if !account.isDebt, account.accountType != "Premium Bonds", account.accountType != "Current account", let maturity = account.maturityDate { Text("Matures \(maturity.formatted(date: .abbreviated, time: .omitted))") }
+                                        }.font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    VStack(alignment: .trailing, spacing: 3) {
+                                        PrivacyText(value: account.netBalance.formatted(.currency(code: "GBP")))
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(account.isDebt ? .red : .primary)
+                                        if !account.isDebt, let rate = account.interestRate, rate > 0 {
+                                            PrivacyText(value: "\(account.accountType == "Premium Bonds" ? "Est. prizes:" : "Est. interest:") \((account.accountType == "Premium Bonds" ? projectedPremiumBondsPrize(for: account, through: taxYearEnd) : projectedReturn(for: account, through: taxYearEnd)).formatted(.currency(code: "GBP")))")
+                                                .font(.caption2).foregroundStyle(.green)
+                                        }
                                     }
                                 }
                             }
                         }
+                    } header: {
+                        Label(folder.title, systemImage: "folder")
                     }
-                    if accounts.isEmpty {
-                        ContentUnavailableView("No cash accounts", systemImage: "banknote",
-                            description: Text("Add bank accounts, savings and cash balances here."))
-                    }
+                }
+                if accounts.isEmpty {
+                    ContentUnavailableView("No cash accounts", systemImage: "banknote",
+                        description: Text("Add bank accounts, savings and cash balances here."))
                 }
             }
             .navigationTitle("Cash")
@@ -1574,6 +1609,7 @@ private struct PremiumBondPrizeFormView: View {
 }
 
 private struct CashAccountDetailView: View {
+    @Environment(\.portfolioNumbersHidden) private var numbersHidden
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @State private var showingEdit = false
@@ -1590,7 +1626,9 @@ private struct CashAccountDetailView: View {
         List {
             Section("Account details") {
                 LabeledContent("Type", value: account.accountType)
-                LabeledContent(account.isDebt ? "Amount owed" : "Current balance", value: account.netBalance.formatted(.currency(code: "GBP")))
+                LabeledContent(account.isDebt ? "Amount owed" : "Current balance") {
+                    PrivacyText(value: account.netBalance.formatted(.currency(code: "GBP")))
+                }
                 if let rate = account.interestRate {
                     LabeledContent(account.accountType == "Premium Bonds" ? "Prize fund rate" : "Interest rate", value: rate.formatted(.number.precision(.fractionLength(2))) + "%")
                 }
@@ -1610,9 +1648,13 @@ private struct CashAccountDetailView: View {
             }
             if account.accountType == "Premium Bonds" {
                 Section("Prize tracking") {
-                    LabeledContent("Expected monthly prize", value: expectedMonthlyPrize.formatted(.currency(code: "GBP")))
-                    Button { showingPrizeForm = true } label: {
-                        Label("Record monthly prize", systemImage: "plus.circle")
+                    LabeledContent("Expected monthly prize") {
+                        PrivacyText(value: expectedMonthlyPrize.formatted(.currency(code: "GBP")))
+                    }
+                    if !numbersHidden {
+                        Button { showingPrizeForm = true } label: {
+                            Label("Record monthly prize", systemImage: "plus.circle")
+                        }
                     }
                     if prizeRecords.isEmpty {
                         Text("Record each month's winnings to compare actual prizes with the expected amount.")
@@ -1639,11 +1681,13 @@ private struct CashAccountDetailView: View {
                 }
             }
             Section {
-                Button("Edit account") { showingEdit = true }
-                Button("Delete account", role: .destructive) { modelContext.delete(account); dismiss() }
+                if !numbersHidden {
+                    Button("Edit account") { showingEdit = true }
+                    Button("Delete account", role: .destructive) { modelContext.delete(account); dismiss() }
+                }
             }
         }
-        .navigationTitle(account.name)
+        .navigationTitle(numbersHidden ? "Cash account" : account.name)
         .sheet(isPresented: $showingEdit) { CashAccountFormView(account: account) }
         .sheet(isPresented: $showingPrizeForm) { PremiumBondPrizeFormView(account: account) }
     }
