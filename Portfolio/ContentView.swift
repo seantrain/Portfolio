@@ -1302,8 +1302,6 @@ private struct HoldingSectionView: View {
     private var total: Double { filtered.reduce(0) { $0 + $1.marketValue } + (account == "Stocks ISA" ? cashISAAccounts.reduce(0) { $0 + $1.netBalance } : 0) }
     private var currentISATaxYearAllocations: (isa: Double, lifetime: Double) {
         let taxYear = currentISATaxYearStartYear()
-        let taxYearStart = Calendar.current.date(from: DateComponents(year: taxYear, month: 4, day: 6)) ?? .distantPast
-        let nextTaxYearStart = Calendar.current.date(from: DateComponents(year: taxYear + 1, month: 4, day: 6)) ?? .distantFuture
         func allocation(for holding: Holding) -> Double {
             holding.isaAllowanceTaxYear == taxYear ? (holding.isaAllowanceAllocated ?? 0) : 0
         }
@@ -1658,8 +1656,6 @@ private struct HoldingDetailView: View {
     private var totalDividends: Double { dividends.reduce(0) { $0 + $1.amount } }
     private var currentYearISAAllocation: Double {
         let taxYear = currentISATaxYearStartYear()
-        let start = Calendar.current.date(from: DateComponents(year: taxYear, month: 4, day: 6)) ?? .distantPast
-        let end = Calendar.current.date(from: DateComponents(year: taxYear + 1, month: 4, day: 6)) ?? .distantFuture
         let manual = holding.isaAllowanceTaxYear == taxYear ? (holding.isaAllowanceAllocated ?? 0) : 0
         return manual
     }

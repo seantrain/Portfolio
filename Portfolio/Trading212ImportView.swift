@@ -648,7 +648,9 @@ struct Trading212ImportView: View {
     @MainActor
     private func automaticallyAllocateISAAllowance(importSource: String) {
         guard accountType == "Stocks ISA" else { return }
-        let taxYear = currentISATaxYearStartYear()
+        let dateParts = Calendar.current.dateComponents([.year, .month, .day], from: .now)
+        let calendarYear = dateParts.year ?? 2026
+        let taxYear = (dateParts.month ?? 1) > 4 || ((dateParts.month ?? 1) == 4 && (dateParts.day ?? 1) >= 6) ? calendarYear : calendarYear - 1
         let start = Calendar.current.date(from: DateComponents(year: taxYear, month: 4, day: 6)) ?? .distantPast
         let end = Calendar.current.date(from: DateComponents(year: taxYear + 1, month: 4, day: 6)) ?? .distantFuture
         let holdings = (try? modelContext.fetch(FetchDescriptor<Holding>())) ?? []
