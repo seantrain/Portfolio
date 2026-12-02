@@ -29,14 +29,6 @@ private struct PrivacyText: View {
     }
 }
 
-private func reorderedItems(_ items: [String], dragged: String, target: String) -> [String] {
-    guard let from = items.firstIndex(of: dragged),
-          let to = items.firstIndex(of: target), from != to else { return items }
-    var updated = items
-    updated.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
-    return updated
-}
-
 private enum PortfolioNotificationScheduler {
     static let updateID = "portfolio-update-reminder"
     static func requestPermission() async -> Bool {
@@ -109,7 +101,6 @@ private enum PortfolioTab: String, CaseIterable, Identifiable {
     }
 }
 private enum HoldingSort: String, CaseIterable, Identifiable {
-    case manual = "Custom order"
     case name = "Name"
     case value = "Total value"
     case percentageGain = "Percentage gain"
@@ -117,7 +108,11 @@ private enum HoldingSort: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 private enum CashSort: String, CaseIterable, Identifiable {
-    case manual = "Custom order", name = "Name", value = "Total value", interestRate = "Interest rate"
+    case name = "Name", value = "Total value", interestRate = "Interest rate"
+    var id: String { rawValue }
+}
+private enum CashFolderSort: String, CaseIterable, Identifiable {
+    case name = "Name", value = "Total value", interestRate = "Interest rate"
     var id: String { rawValue }
 }
 private enum PropertySort: String, CaseIterable, Identifiable {
@@ -601,13 +596,7 @@ private struct OverviewTabView: View {
     let refreshAction: () async -> Void
     let onShowPension: () -> Void
     @State private var showingSettings = false
-    @AppStorage("portfolioOverviewSectionOrder") private var overviewSectionOrder = "netWorth|liquidAssets|breakdown|history"
-    private var orderedOverviewSections: [String] {
-        let defaults = ["netWorth", "liquidAssets", "breakdown", "history"]
-        let stored = overviewSectionOrder.split(separator: "|").map(String.init)
-        return stored.filter { defaults.contains($0) } + defaults.filter { !stored.contains($0) }
-    }
-    private func saveOverviewOrder(_ items: [String]) { overviewSectionOrder = items.joined(separator: "|") }
+    private let orderedOverviewSections = ["netWorth", "liquidAssets", "breakdown", "history"]
     private var stocks: Double { holdings.filter { $0.assetType != "Crypto" && $0.accountType != "Stocks ISA" }.reduce(0) { $0 + $1.marketValue } }
     private var isa: Double { holdings.filter { $0.accountType == "Stocks ISA" && $0.assetType != "Crypto" }.reduce(0) { $0 + $1.marketValue } }
     private var crypto: Double { holdings.filter { $0.assetType == "Crypto" }.reduce(0) { $0 + $1.marketValue } }
@@ -637,12 +626,6 @@ private struct OverviewTabView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     ForEach(orderedOverviewSections, id: \.self) { section in
                         overviewSection(section)
-                            .draggable(section)
-                            .dropDestination(for: String.self) { draggedItems, _ in
-                                guard let dragged = draggedItems.first, dragged != section else { return false }
-                                saveOverviewOrder(reorderedItems(orderedOverviewSections, dragged: dragged, target: section))
-                                return true
-                            }
                     }
                 }
                 .padding(18)
@@ -985,8 +968,7 @@ private struct HoldingSectionView: View {
     let onShowPension: () -> Void
     @State private var showingAdd = false
     @State private var showingImport = false
-    @State private var sort: HoldingSort = .manual
-    @State private var folderOrderStorage = ""
+    @State private var sort: HoldingSort = .name
     @Query private var allDividends: [DividendPayment]
     private var sectionDividends: [DividendPayment] {
         allDividends.filter { $0.accountType == accountType }
@@ -1012,11 +994,6 @@ private struct HoldingSectionView: View {
         let groups = groupedHoldings
         guard groups.count > 1 else { return groups }
         switch sort {
-        case .manual:
-            let stored = folderOrderStorage.split(separator: "|").map(String.init)
-            let keys = stored.filter { key in groups.contains(where: { $0.key == key }) }
-                + groups.map(\.key).filter { !stored.contains($0) }.sorted()
-            return keys.compactMap { key in groups.first(where: { $0.key == key }) }
         case .name:
             return groups.sorted { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending }
         case .value:
@@ -1068,7 +1045,7 @@ private struct HoldingSectionView: View {
                 }
                 if groupedHoldings.count > 1 {
                     Section {
-                        Picker("Sort folders", selection: $sort) {
+                        Picker(account == "Crypto" ? "Sort Exchange" : "Sort Brokerage", selection: $sort) {
                             ForEach(HoldingSort.allCases) { option in Text(option.rawValue).tag(option) }
                         }
                     }
@@ -1080,14 +1057,7 @@ private struct HoldingSectionView: View {
                         } label: {
                             BrokerageFolderRow(name: group.key, holdings: group.value)
                         }
-                        .draggable(group.key)
-                        .dropDestination(for: String.self) { draggedItems, _ in
-                            guard let dragged = draggedItems.first, dragged != group.key else { return false }
-                            let updated = reorderedItems(sortedGroupedHoldings.map(\.key), dragged: dragged, target: group.key)
-                            folderOrderStorage = updated.joined(separator: "|")
-                            sort = .manual
-                            return true
-                        }
+
                     }
                 }
                 if filtered.isEmpty {
@@ -1124,12 +1094,6 @@ private struct HoldingSectionView: View {
                 AddHoldingView(defaultAccount: account == "Crypto" ? "Stocks GIA" : account, cryptoOnly: account == "Crypto")
             }
             .sheet(isPresented: $showingImport) { Trading212ImportView(accountType: accountType) }
-            .onAppear {
-                folderOrderStorage = UserDefaults.standard.string(forKey: "portfolioFolderOrder_\\(accountType)") ?? ""
-            }
-            .onChange(of: folderOrderStorage) { _, value in
-                UserDefaults.standard.set(value, forKey: "portfolioFolderOrder_\\(accountType)")
-            }
         }
     }
 }
@@ -1454,8 +1418,8 @@ private struct CashTabView: View {
     let snapshots: [PortfolioSnapshot]
     let onShowPension: () -> Void
     @State private var showingAdd = false
-    @State private var sort: CashSort = .manual
-    @AppStorage("portfolioCashFolderOrder") private var cashFolderOrderStorage = ""
+    @State private var sort: CashSort = .name
+    @State private var folderSort: CashFolderSort = .name
     private var total: Double { accounts.reduce(0) { $0 + $1.netBalance } }
     private var taxYearEnd: Date {
         let calendar = Calendar.current
@@ -1533,12 +1497,20 @@ private struct CashTabView: View {
         let other = accounts.filter { !knownTypes.contains($0.accountType) }
         return grouped + (other.isEmpty ? [] : [("Other accounts", other)])
     }
+    private func folderInterestRate(_ folder: (title: String, accounts: [CashAccount])) -> Double {
+        let eligible = folder.accounts.filter { !$0.isDebt && ($0.interestRate ?? 0) > 0 && $0.balance > 0 }
+        let balance = eligible.reduce(0) { $0 + $1.balance }
+        return balance > 0 ? eligible.reduce(0) { $0 + $1.balance * ($1.interestRate ?? 0) } / balance : -Double.infinity
+    }
     private var orderedGroupedAccounts: [(title: String, accounts: [CashAccount])] {
-        let folders = groupedAccounts
-        let stored = cashFolderOrderStorage.split(separator: "|").map(String.init)
-        let titles = stored.filter { key in folders.contains(where: { $0.title == key }) }
-            + folders.map(\.title).filter { !stored.contains($0) }
-        return titles.compactMap { title in folders.first(where: { $0.title == title }) }
+        switch folderSort {
+        case .name:
+            return groupedAccounts.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        case .value:
+            return groupedAccounts.sorted { $0.accounts.reduce(0) { $0 + $1.netBalance } > $1.accounts.reduce(0) { $0 + $1.netBalance } }
+        case .interestRate:
+            return groupedAccounts.sorted { folderInterestRate($0) > folderInterestRate($1) }
+        }
     }
     var body: some View {
         NavigationStack {
@@ -1564,8 +1536,15 @@ private struct CashTabView: View {
                         points: snapshots.compactMap { point in point.cashValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } })
                         .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 }
-                Section("Folders") {
-                    ForEach(orderedGroupedAccounts, id: \.title) { folder in
+                if orderedGroupedAccounts.count > 1 {
+                    Section {
+                        Picker("Sort Folders", selection: $folderSort) {
+                            ForEach(CashFolderSort.allCases) { option in Text(option.rawValue).tag(option) }
+                        }
+                    }
+                }
+                ForEach(orderedGroupedAccounts, id: \.title) { folder in
+                    Section {
                         NavigationLink {
                             CashAccountFolderView(
                                 folder: folder,
@@ -1576,12 +1555,6 @@ private struct CashTabView: View {
                             )
                         } label: {
                             CashFolderRow(folder: folder)
-                        }
-                        .draggable(folder.title)
-                        .dropDestination(for: String.self) { draggedItems, _ in
-                            guard let dragged = draggedItems.first, dragged != folder.title else { return false }
-                            cashFolderOrderStorage = reorderedItems(orderedGroupedAccounts.map(\.title), dragged: dragged, target: folder.title).joined(separator: "|")
-                            return true
                         }
                     }
                 }
@@ -1624,7 +1597,7 @@ private struct CashAccountFolderView: View {
     let projectedPremiumBondsPrize: (CashAccount) -> Double
     private var sortedAccounts: [CashAccount] {
         switch sort {
-        case .manual, .name: return folder.accounts.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        case .name: return folder.accounts.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         case .value: return folder.accounts.sorted { $0.netBalance > $1.netBalance }
         case .interestRate: return folder.accounts.sorted { ($0.interestRate ?? -Double.infinity) > ($1.interestRate ?? -Double.infinity) }
         }
@@ -1632,7 +1605,7 @@ private struct CashAccountFolderView: View {
     var body: some View {
         List {
             Section {
-                Picker("Sort accounts", selection: $sort) {
+                Picker("Sort Accounts", selection: $sort) {
                     ForEach(CashSort.allCases) { option in Text(option.rawValue).tag(option) }
                 }
             }
@@ -1909,14 +1882,23 @@ private struct PropertyTabView: View {
     let onShowPension: () -> Void
     @State private var showingAdd = false
     @State private var sort: PropertySort = .value
-    @AppStorage("portfolioPropertyFolderOrder") private var propertyFolderOrderStorage = ""
+    @State private var folderSort: PropertySort = .value
     private let categories = ["Property", "Vehicle", "Jewellery", "Other"]
     private var totalValue: Double { properties.reduce(0) { $0 + $1.currentValue } }
     private var totalDebt: Double { properties.filter { $0.category == "Property" }.reduce(0) { $0 + $1.mortgageBalance } }
     private var totalEquity: Double { properties.reduce(0) { $0 + $1.equity } }
+    private var populatedCategories: [String] {
+        categories.filter { category in properties.contains { $0.category == category } }
+    }
     private var orderedCategories: [String] {
-        let stored = propertyFolderOrderStorage.split(separator: "|").map(String.init)
-        return stored.filter { categories.contains($0) } + categories.filter { !stored.contains($0) }
+        switch folderSort {
+        case .name: return populatedCategories.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        case .value:
+            return populatedCategories.sorted { categoryTotal($0) > categoryTotal($1) }
+        }
+    }
+    private func categoryTotal(_ category: String) -> Double {
+        properties.filter { $0.category == category }.reduce(0) { $0 + $1.equity }
     }
     var body: some View {
         NavigationStack {
@@ -1937,19 +1919,20 @@ private struct PropertyTabView: View {
                         points: snapshots.compactMap { point in point.propertyValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } })
                         .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 }
-                Section("Folders") {
-                    ForEach(orderedCategories, id: \.self) { category in
-                        let categoryAssets = properties.filter { $0.category == category }
+                if orderedCategories.count > 1 {
+                    Section {
+                        Picker("Sort Folders", selection: $folderSort) {
+                            ForEach(PropertySort.allCases) { option in Text(option.rawValue).tag(option) }
+                        }
+                    }
+                }
+                ForEach(orderedCategories, id: \.self) { category in
+                    let categoryAssets = properties.filter { $0.category == category }
+                    Section {
                         NavigationLink {
                             PropertyCategoryFolderView(category: category, properties: categoryAssets, sort: $sort)
                         } label: {
                             PropertyFolderRow(category: category, properties: categoryAssets)
-                        }
-                        .draggable(category)
-                        .dropDestination(for: String.self) { draggedItems, _ in
-                            guard let dragged = draggedItems.first, dragged != category else { return false }
-                            propertyFolderOrderStorage = reorderedItems(orderedCategories, dragged: dragged, target: category).joined(separator: "|")
-                            return true
                         }
                     }
                 }
@@ -1994,7 +1977,7 @@ private struct PropertyCategoryFolderView: View {
     var body: some View {
         List {
             Section {
-                Picker("Sort by", selection: $sort) {
+                Picker("Sort Assets", selection: $sort) {
                     ForEach(PropertySort.allCases) { option in Text(option.rawValue).tag(option) }
                 }
             }
