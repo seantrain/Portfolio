@@ -355,7 +355,7 @@ struct Trading212ImportView: View {
                     .pickerStyle(.segmented)
                 }
                 Section("Important") {
-                    Label("This import replaces the existing Trading 212 Brokerage folder, including its holdings and transaction history. Any manual entries in that folder may be deleted.", systemImage: "exclamationmark.triangle.fill")
+                    Label("This import replaces the existing \(accountType == \"Stocks ISA\" ? \"Trading 212 Stocks ISA\" : \"Trading 212 Brokerage\") folder, including its holdings and transaction history. Any manual entries in that folder may be deleted.", systemImage: "exclamationmark.triangle.fill")
                         .font(.footnote)
                         .foregroundStyle(.orange)
                 }
