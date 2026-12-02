@@ -536,10 +536,14 @@ struct Trading212ImportView: View {
                 holding.externalSource = source
                 holding.externalID = ticker
                 holding.accountType = accountType == "Stocks ISA" ? "Stocks ISA" : nil
+                if holding.platformName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+                    holding.platformName = "Trading 212"
+                }
             } else {
                 modelContext.insert(Holding(name: name, symbol: symbol, assetType: inferAssetType(ticker: ticker, name: name),
                                             units: quantity, averageBuyPrice: average, currentPrice: current,
-                                            externalSource: source, externalID: ticker, accountType: accountType == "Stocks ISA" ? "Stocks ISA" : nil))
+                                            externalSource: source, externalID: ticker, accountType: accountType == "Stocks ISA" ? "Stocks ISA" : nil,
+                                            platformName: "Trading 212"))
             }
             count += 1
         }
@@ -562,10 +566,14 @@ struct Trading212ImportView: View {
             holding.currentPrice = 1
             holding.updatedAt = .now
             holding.accountType = accountType == "Stocks ISA" ? "Stocks ISA" : nil
+            if holding.platformName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+                holding.platformName = "Trading 212"
+            }
         } else {
             modelContext.insert(Holding(name: "Trading 212 cash", symbol: "T212-CASH", assetType: "Cash",
                                         units: cash, averageBuyPrice: 1, currentPrice: 1,
-                                        externalSource: source, externalID: "CASH", accountType: accountType == "Stocks ISA" ? "Stocks ISA" : nil))
+                                        externalSource: source, externalID: "CASH", accountType: accountType == "Stocks ISA" ? "Stocks ISA" : nil,
+                                        platformName: "Trading 212"))
         }
         try? modelContext.save()
     }
@@ -598,11 +606,17 @@ struct Trading212ImportView: View {
                 existing.averageBuyPrice = cost / units
                 existing.externalSource = "Trading212 CSV"
                 existing.externalID = symbol
+                existing.accountType = accountType == "Stocks ISA" ? "Stocks ISA" : nil
+                if existing.platformName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+                    existing.platformName = "Trading 212"
+                }
                 existing.updatedAt = .now
             } else {
                 modelContext.insert(Holding(name: name, symbol: symbol, assetType: inferAssetType(ticker: symbol, name: name),
                                             units: units, averageBuyPrice: cost / units, currentPrice: 0,
-                                            externalSource: "Trading212 CSV", externalID: symbol))
+                                            externalSource: "Trading212 CSV", externalID: symbol,
+                                            accountType: accountType == "Stocks ISA" ? "Stocks ISA" : nil,
+                                            platformName: "Trading 212"))
             }
             updated += 1
         }

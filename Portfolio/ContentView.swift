@@ -256,15 +256,18 @@ struct ContentView: View {
                             refreshAction: { await refreshPrices(force: true) })
         case .stocks:
             HoldingSectionView(title: tab.rawValue, account: "Stocks GIA", holdings: holdings,
-                               snapshots: snapshots, allowImport: true, accountType: "Stocks GIA")
+                               snapshots: snapshots, allowImport: true, accountType: "Stocks GIA",
+                               isRefreshing: isRefreshing, refreshAction: { await refreshPrices(force: true) })
         case .stocksISA:
             HoldingSectionView(title: tab.rawValue, account: "Stocks ISA", holdings: holdings,
-                               snapshots: snapshots, allowImport: true, accountType: "Stocks ISA")
+                               snapshots: snapshots, allowImport: true, accountType: "Stocks ISA",
+                               isRefreshing: isRefreshing, refreshAction: { await refreshPrices(force: true) })
         case .cash:
             CashTabView(accounts: cashAccounts, snapshots: snapshots)
         case .crypto:
             HoldingSectionView(title: tab.rawValue, account: "Crypto", holdings: holdings,
-                               snapshots: snapshots, allowImport: false, accountType: "Crypto")
+                               snapshots: snapshots, allowImport: false, accountType: "Crypto",
+                               isRefreshing: isRefreshing, refreshAction: { await refreshPrices(force: true) })
         case .property:
             PropertyTabView(properties: properties, snapshots: snapshots)
         }
@@ -423,10 +426,16 @@ private struct OverviewTabView: View {
                         .accessibilityLabel("Settings")
                 }
                 ToolbarItem(placement: .topBarLeading) {
-                    if isRefreshing { ProgressView().controlSize(.small) }
+                    Button {
+                        Task { await refreshAction() }
+                    } label: {
+                        if isRefreshing { ProgressView().controlSize(.small) }
+                        else { Image(systemName: "arrow.clockwise") }
+                    }
+                    .disabled(isRefreshing)
+                    .accessibilityLabel("Refresh prices")
                 }
             }
-            .refreshable { await refreshAction() }
             .sheet(isPresented: $showingSettings) { SettingsView() }
         }
     }
@@ -525,6 +534,8 @@ private struct HoldingSectionView: View {
     let snapshots: [PortfolioSnapshot]
     let allowImport: Bool
     let accountType: String
+    let isRefreshing: Bool
+    let refreshAction: () async -> Void
     @State private var showingAdd = false
     @State private var showingImport = false
     @State private var sort: HoldingSort = .value
@@ -533,13 +544,24 @@ private struct HoldingSectionView: View {
         if account == "Stocks ISA" { return holdings.filter { $0.accountType == "Stocks ISA" && $0.assetType != "Crypto" } }
         return holdings.filter { $0.accountType != "Stocks ISA" && $0.assetType != "Crypto" }
     }
-    private var sorted: [Holding] {
+    private func sortedHoldings(_ holdings: [Holding]) -> [Holding] {
         switch sort {
-        case .name: return filtered.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        case .value: return filtered.sorted { $0.marketValue > $1.marketValue }
-        case .percentageGain: return filtered.sorted { $0.profitLossPercentage > $1.profitLossPercentage }
-        case .profit: return filtered.sorted { $0.profitLoss > $1.profitLoss }
+        case .name: return holdings.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        case .value: return holdings.sorted { $0.marketValue > $1.marketValue }
+        case .percentageGain: return holdings.sorted { $0.profitLossPercentage > $1.profitLossPercentage }
+        case .profit: return holdings.sorted { $0.profitLoss > $1.profitLoss }
         }
+    }
+    private var groupedHoldings: [(key: String, value: [Holding])] {
+        let groups = Dictionary(grouping: filtered) {
+            let label = $0.platformName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return label.isEmpty ? "Unassigned" : label
+        }
+        return groups.keys.sorted {
+            if $0 == "Unassigned" { return false }
+            if $1 == "Unassigned" { return true }
+            return $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
+        }.map { ($0, sortedHoldings(groups[$0] ?? [])) }
     }
     private var total: Double { filtered.reduce(0) { $0 + $1.marketValue } }
     private var historyValue: (PortfolioSnapshot) -> Double? {
@@ -566,19 +588,34 @@ private struct HoldingSectionView: View {
                     Picker("Sort by", selection: $sort) {
                         ForEach(HoldingSort.allCases) { option in Text(option.rawValue).tag(option) }
                     }
-                    if sorted.isEmpty {
-                        ContentUnavailableView("No holdings yet", systemImage: account == "Crypto" ? "bitcoinsign.circle" : "chart.line.uptrend.xyaxis",
-                            description: Text("Tap + to add your first holding."))
-                    } else {
-                        ForEach(sorted) { holding in
+                }
+                ForEach(groupedHoldings, id: \.key) { group in
+                    Section(group.key) {
+                        ForEach(group.value) { holding in
                             NavigationLink { HoldingDetailView(holding: holding) } label: { HoldingRow(holding: holding) }
                         }
                     }
-                } header: { Text(title) }
+                }
+                if filtered.isEmpty {
+                    Section {
+                        ContentUnavailableView("No holdings yet", systemImage: account == "Crypto" ? "bitcoinsign.circle" : "chart.line.uptrend.xyaxis",
+                            description: Text("Tap + to add your first holding."))
+                    }
+                }
             }
             .listStyle(.insetGrouped)
             .navigationTitle(title)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        Task { await refreshAction() }
+                    } label: {
+                        if isRefreshing { ProgressView().controlSize(.small) }
+                        else { Image(systemName: "arrow.clockwise") }
+                    }
+                    .disabled(isRefreshing)
+                    .accessibilityLabel("Refresh prices")
+                }
                 if allowImport {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { showingImport = true } label: { Image(systemName: "square.and.arrow.down") }
@@ -635,6 +672,8 @@ private struct HoldingDetailView: View {
                 LabeledContent("Current price", value: holding.currentPrice.formatted(.currency(code: "GBP")))
                 LabeledContent("Cost basis", value: holding.costBasis.formatted(.currency(code: "GBP")))
                 LabeledContent("Account", value: holding.assetType == "Crypto" ? "Crypto" : (holding.accountType ?? "Stocks GIA"))
+                LabeledContent(holding.assetType == "Crypto" ? "Exchange / wallet" : "Brokerage",
+                               value: holding.platformName?.isEmpty == false ? holding.platformName! : "Unassigned")
             }
             Section("Performance") {
                 LabeledContent("Profit / loss", value: holding.profitLoss.formatted(.currency(code: "GBP")))
@@ -662,6 +701,7 @@ private struct AddHoldingView: View {
     @State private var symbol: String
     @State private var category: String
     @State private var account: String
+    @State private var platformName: String
     @State private var units: String
     @State private var averagePrice: String
     @State private var currentPrice: String
@@ -673,6 +713,7 @@ private struct AddHoldingView: View {
         _symbol = State(initialValue: holding?.symbol ?? "")
         _category = State(initialValue: holding?.assetType ?? (cryptoOnly ? "Crypto" : "Stocks"))
         _account = State(initialValue: holding?.accountType ?? defaultAccount)
+        _platformName = State(initialValue: holding?.platformName ?? "")
         _units = State(initialValue: holding.map { String($0.units) } ?? "")
         _averagePrice = State(initialValue: holding.map { String($0.averageBuyPrice) } ?? "")
         _currentPrice = State(initialValue: holding.map { String($0.currentPrice) } ?? "")
@@ -702,6 +743,8 @@ private struct AddHoldingView: View {
                             Text("Stocks ISA").tag("Stocks ISA")
                         }
                     }
+                    TextField(cryptoOnly ? "Exchange / wallet" : "Brokerage", text: $platformName)
+                        .textInputAutocapitalization(.words)
                 }
                 Section("Position · GBP") {
                     TextField("Units", text: $units).keyboardType(.decimalPad)
@@ -730,6 +773,7 @@ private struct AddHoldingView: View {
             holding.symbol = symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
             holding.assetType = cryptoOnly ? "Crypto" : category
             holding.accountType = cryptoOnly ? nil : account
+            holding.platformName = platformName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : platformName.trimmingCharacters(in: .whitespacesAndNewlines)
             holding.units = quantity
             holding.averageBuyPrice = average
             holding.currentPrice = price
@@ -739,7 +783,8 @@ private struct AddHoldingView: View {
                 symbol: symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
                 assetType: cryptoOnly ? "Crypto" : category, units: quantity,
                 averageBuyPrice: average, currentPrice: price,
-                accountType: cryptoOnly ? nil : account))
+                accountType: cryptoOnly ? nil : account,
+                platformName: platformName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : platformName.trimmingCharacters(in: .whitespacesAndNewlines)))
         }
         dismiss()
     }
