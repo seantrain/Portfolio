@@ -1233,6 +1233,7 @@ private struct HoldingSectionView: View {
     @AppStorage("portfolio.sort.holdings.stocksISA") private var stocksISASortRawValue = HoldingSort.name.rawValue
     @AppStorage("portfolio.sort.holdings.crypto") private var cryptoSortRawValue = HoldingSort.name.rawValue
     @Query private var allDividends: [DividendPayment]
+    @Query(sort: \PortfolioTransaction.date, order: .reverse) private var allTransactions: [PortfolioTransaction]
     @Environment(\.portfolioNumbersHidden) private var numbersHidden
 
     private var sortRawValue: String {
@@ -1299,15 +1300,32 @@ private struct HoldingSectionView: View {
         return cost > 0 ? folderProfit(holdings) / cost * 100 : 0
     }
     private var total: Double { filtered.reduce(0) { $0 + $1.marketValue } + (account == "Stocks ISA" ? cashISAAccounts.reduce(0) { $0 + $1.netBalance } : 0) }
-    private var currentISAAllowanceAllocated: Double {
+    private var currentISATaxYearAllocations: (isa: Double, lifetime: Double) {
         let taxYear = currentISATaxYearStartYear()
-        let holdingAllocation = holdings
-            .filter { ["Stocks ISA", "Lifetime ISA"].contains($0.accountType ?? "") && $0.isaAllowanceTaxYear == taxYear }
-            .reduce(0) { $0 + ($1.isaAllowanceAllocated ?? 0) }
-        let cashAllocation = cashISAAccounts
-            .filter { $0.isaAllowanceTaxYear == taxYear }
-            .reduce(0) { $0 + ($1.isaAllowanceAllocated ?? 0) }
-        return holdingAllocation + cashAllocation
+        let taxYearStart = Calendar.current.date(from: DateComponents(year: taxYear, month: 4, day: 6)) ?? .distantPast
+        let nextTaxYearStart = Calendar.current.date(from: DateComponents(year: taxYear + 1, month: 4, day: 6)) ?? .distantFuture
+        func allocation(for holding: Holding) -> Double {
+            let recorded = holding.isaAllowanceTaxYear == taxYear ? (holding.isaAllowanceAllocated ?? 0) : 0
+            let fromTransactions = allTransactions
+                .filter { $0.holdingSymbol.caseInsensitiveCompare(holding.symbol) == .orderedSame && $0.date >= taxYearStart && $0.date < nextTaxYearStart }
+                .reduce(0.0) { total, transaction in
+                    if transaction.type == "Buy" { return total + transaction.grossValue + transaction.fee }
+                    if transaction.type == "Deposit" { return total + transaction.cashAmount }
+                    return total
+                }
+            return max(recorded, fromTransactions)
+        }
+        let isaHoldings = holdings.filter { $0.accountType == "Stocks ISA" && $0.assetType != "Crypto" }
+        let lifetimeHoldings = holdings.filter { $0.accountType == "Lifetime ISA" && $0.assetType != "Crypto" }
+        let isaCash = cashISAAccounts.filter { $0.accountType == "Cash ISA" && $0.isaAllowanceTaxYear == taxYear }.reduce(0) { $0 + ($1.isaAllowanceAllocated ?? 0) }
+        let lifetimeCash = cashISAAccounts.filter { $0.accountType == "Lifetime ISA" && $0.isaAllowanceTaxYear == taxYear }.reduce(0) { $0 + ($1.isaAllowanceAllocated ?? 0) }
+        return (
+            isa: isaHoldings.reduce(isaCash) { $0 + allocation(for: $1) },
+            lifetime: lifetimeHoldings.reduce(lifetimeCash) { $0 + allocation(for: $1) }
+        )
+    }
+    private var currentISAAllowanceAllocated: Double {
+        currentISATaxYearAllocations.isa + currentISATaxYearAllocations.lifetime
     }
     private var historyValue: (PortfolioSnapshot) -> Double? {
         account == "Crypto" ? { $0.cryptoValue } : (account == "Stocks ISA" ? { $0.stocksISAValue } : { $0.stocksValue })
@@ -1323,28 +1341,66 @@ private struct HoldingSectionView: View {
                         PrivacyText(value: total.formatted(.currency(code: "GBP"))).font(.system(size: 30, weight: .bold, design: .rounded))
                         PrivacyText(value: filtered.count == 1 ? "1 holding" : "\(filtered.count) holdings").font(.caption).foregroundStyle(.secondary)
                         if account == "Stocks ISA" && !numbersHidden {
-                            VStack(alignment: .leading, spacing: 7) {
+                            let allocations = currentISATaxYearAllocations
+                            let exceeded = currentISAAllowanceAllocated > 20_000
+                            let taxYearEnd = currentISATaxYearStartYear() + 1
+                            VStack(alignment: .leading, spacing: 8) {
                                 HStack {
                                     Text("Annual ISA allowance").font(.subheadline.weight(.semibold))
                                     Spacer()
                                     Text(currentISAAllowanceAllocated.formatted(.currency(code: "GBP")) + " / £20,000")
                                         .font(.subheadline.weight(.semibold)).monospacedDigit()
                                 }
-                                ProgressView(value: min(max(currentISAAllowanceAllocated, 0), 20_000), total: 20_000)
-                                    .tint(.green)
+                                GeometryReader { geometry in
+                                    ZStack(alignment: .leading) {
+                                        Capsule().fill(Color(uiColor: .tertiarySystemFill))
+                                        if exceeded {
+                                            Capsule().fill(Color.red).frame(width: geometry.size.width)
+                                        } else {
+                                            HStack(spacing: 0) {
+                                                Capsule().fill(Color.green)
+                                                    .frame(width: geometry.size.width * min(max(allocations.isa / 20_000, 0), 1))
+                                                Capsule().fill(Color.blue)
+                                                    .frame(width: geometry.size.width * min(max(allocations.lifetime / 20_000, 0), 1))
+                                                Spacer(minLength: 0)
+                                            }
+                                        }
+                                    }
+                                }
+                                .frame(height: 10)
                                 HStack {
                                     Text("£0")
                                     Spacer()
                                     Text("£20,000")
                                 }
                                 .font(.caption2).foregroundStyle(.secondary)
-                                HStack {
-                                    Text("Remaining allowance")
-                                    Spacer()
-                                    Text(max(0, 20_000 - currentISAAllowanceAllocated).formatted(.currency(code: "GBP")))
-                                        .fontWeight(.semibold).monospacedDigit()
+                                if allocations.isa > 0 || allocations.lifetime > 0 {
+                                    HStack(spacing: 14) {
+                                        HStack(spacing: 5) {
+                                            Circle().fill(Color.green).frame(width: 8, height: 8)
+                                            Text("ISA").font(.caption)
+                                        }
+                                        HStack(spacing: 5) {
+                                            Circle().fill(Color.blue).frame(width: 8, height: 8)
+                                            Text("Lifetime ISA").font(.caption)
+                                        }
+                                    }
+                                    .foregroundStyle(.secondary)
                                 }
-                                .font(.caption).foregroundStyle(.secondary)
+                                if exceeded {
+                                    Text("Warning: ISA contributions exceed the £20,000 annual allowance by \((currentISAAllowanceAllocated - 20_000).formatted(.currency(code: "GBP"))).")
+                                        .font(.caption).foregroundStyle(.red)
+                                } else {
+                                    HStack {
+                                        Text("Remaining allowance")
+                                        Spacer()
+                                        Text((20_000 - currentISAAllowanceAllocated).formatted(.currency(code: "GBP")))
+                                            .fontWeight(.semibold).monospacedDigit()
+                                    }
+                                    .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Text("Tax year ends 5 April \(taxYearEnd).")
+                                    .font(.caption2).foregroundStyle(.secondary)
                             }
                             .padding(.top, 8)
                         }
@@ -1595,6 +1651,7 @@ private struct HoldingDetailView: View {
     @State private var showingEdit = false
     @State private var showingDividendForm = false
     @State private var showingTransactionForm = false
+    @State private var showingTransactions = false
     @State private var editingTransaction: PortfolioTransaction?
     @Query private var allDividends: [DividendPayment]
     @Query(sort: \PortfolioTransaction.date, order: .reverse) private var allTransactions: [PortfolioTransaction]
@@ -1607,6 +1664,18 @@ private struct HoldingDetailView: View {
             .sorted { $0.paymentDate > $1.paymentDate }
     }
     private var totalDividends: Double { dividends.reduce(0) { $0 + $1.amount } }
+    private var currentYearISAAllocation: Double {
+        let taxYear = currentISATaxYearStartYear()
+        let start = Calendar.current.date(from: DateComponents(year: taxYear, month: 4, day: 6)) ?? .distantPast
+        let end = Calendar.current.date(from: DateComponents(year: taxYear + 1, month: 4, day: 6)) ?? .distantFuture
+        let manual = holding.isaAllowanceTaxYear == taxYear ? (holding.isaAllowanceAllocated ?? 0) : 0
+        let automatic = transactions.filter { $0.date >= start && $0.date < end }.reduce(0.0) { total, transaction in
+            if transaction.type == "Buy" { return total + transaction.grossValue + transaction.fee }
+            if transaction.type == "Deposit" { return total + transaction.cashAmount }
+            return total
+        }
+        return max(manual, automatic)
+    }
 
     var body: some View {
         List {
@@ -1627,29 +1696,23 @@ private struct HoldingDetailView: View {
                 LabeledContent("Profit / loss") { PrivacyText(value: holding.profitLoss.formatted(.currency(code: "GBP"))) }
                 LabeledContent("Return") { PrivacyText(value: holding.profitLossPercentage.formatted(.number.precision(.fractionLength(2))) + "%") }
             }
+            if !numbersHidden && ["Stocks ISA", "Lifetime ISA"].contains(holding.accountType ?? "") {
+                Section("ISA allowance") {
+                    LabeledContent("Allocated this tax year", value: currentYearISAAllocation.formatted(.currency(code: "GBP")))
+                    Button("Edit ISA allocation") { showingEdit = true }
+                }
+            }
             if !numbersHidden {
                 Section {
-                    Button { showingTransactionForm = true } label: { Label("Add transaction", systemImage: "plus.circle") }
-                    if transactions.isEmpty {
-                        Text("No transactions recorded for this holding.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    } else {
-                        ForEach(transactions) { transaction in
-                            Button { editingTransaction = transaction } label: {
-                                TransactionHistoryRow(transaction: transaction)
-                            }
-                            .buttonStyle(.plain)
+                    Button {
+                        showingTransactions = true
+                    } label: {
+                        HStack {
+                            Label("Transaction history", systemImage: "list.bullet.rectangle")
+                            Spacer()
+                            Text("\(transactions.count)").font(.caption).foregroundStyle(.secondary)
                         }
-                        .onDelete(perform: deleteTransactions)
                     }
-                } header: {
-                    HStack {
-                        Text("Transaction history")
-                        Spacer()
-                        Text("\(transactions.count)").font(.caption).foregroundStyle(.secondary)
-                    }
-                } footer: {
-                    Text("Transaction records are historical entries. They do not change the holding's current units or valuation.")
                 }
             }
             if holding.assetType != "Crypto" {
@@ -1678,6 +1741,7 @@ private struct HoldingDetailView: View {
         .navigationTitle(holding.name).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingEdit) { AddHoldingView(holding: holding, cryptoOnly: holding.assetType == "Crypto") }
         .sheet(isPresented: $showingDividendForm) { DividendFormView(holding: holding) }
+        .sheet(isPresented: $showingTransactions) { TransactionHistoryView(holding: holding) }
         .sheet(isPresented: $showingTransactionForm) { TransactionFormView(holding: holding, transaction: nil) }
         .sheet(item: $editingTransaction) { transaction in TransactionFormView(holding: holding, transaction: transaction) }
     }
@@ -1686,6 +1750,49 @@ private struct HoldingDetailView: View {
         for index in offsets where transactions.indices.contains(index) {
             modelContext.delete(transactions[index])
         }
+    }
+}
+
+private struct TransactionHistoryView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @State private var showingAddTransaction = false
+    @State private var editingTransaction: PortfolioTransaction?
+    @Query(sort: \PortfolioTransaction.date, order: .reverse) private var allTransactions: [PortfolioTransaction]
+    let holding: Holding
+    private var transactions: [PortfolioTransaction] {
+        allTransactions.filter { $0.holdingSymbol.caseInsensitiveCompare(holding.symbol) == .orderedSame }
+    }
+    var body: some View {
+        NavigationStack {
+            List {
+                if transactions.isEmpty {
+                    Text("No transactions recorded for this holding.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    ForEach(transactions) { transaction in
+                        Button { editingTransaction = transaction } label: {
+                            TransactionHistoryRow(transaction: transaction)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .onDelete { offsets in
+                        for index in offsets where transactions.indices.contains(index) {
+                            modelContext.delete(transactions[index])
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Transaction history")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Button { showingAddTransaction = true } label: { Label("Add", systemImage: "plus") }
+                }
+            }
+        }
+        .sheet(isPresented: $showingAddTransaction) { TransactionFormView(holding: holding, transaction: nil) }
+        .sheet(item: $editingTransaction) { transaction in TransactionFormView(holding: holding, transaction: transaction) }
     }
 }
 
@@ -2139,6 +2246,7 @@ private struct AddHoldingView: View {
     @State private var currentPrice: String
     @State private var totalValue: String
     @State private var isaAllowanceAllocated: String
+    @Query(sort: \PortfolioTransaction.date, order: .reverse) private var allTransactions: [PortfolioTransaction]
 
     init(holding: Holding? = nil, defaultAccount: String = "Stocks GIA", cryptoOnly: Bool = false, defaultPlatformName: String = "") {
         self.holding = holding
@@ -2157,6 +2265,23 @@ private struct AddHoldingView: View {
 
     private var isManagedFund: Bool { !cryptoOnly && category == "Managed funds" }
     private var usesTotalValue: Bool { isManagedFund && units.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var allocationValue: Double {
+        if let holding { return holding.marketValue }
+        if usesTotalValue { return Double(totalValue) ?? 0 }
+        return (Double(units) ?? 0) * (Double(currentPrice) ?? Double(averagePrice) ?? 0)
+    }
+    private var currentYearTransactionAllocation: Double {
+        guard let holding else { return 0 }
+        let taxYear = currentISATaxYearStartYear()
+        let start = Calendar.current.date(from: DateComponents(year: taxYear, month: 4, day: 6)) ?? .distantPast
+        let end = Calendar.current.date(from: DateComponents(year: taxYear + 1, month: 4, day: 6)) ?? .distantFuture
+        return allTransactions.filter { $0.holdingSymbol.caseInsensitiveCompare(holding.symbol) == .orderedSame && $0.date >= start && $0.date < end }
+            .reduce(0.0) { total, transaction in
+                if transaction.type == "Buy" { return total + transaction.grossValue + transaction.fee }
+                if transaction.type == "Deposit" { return total + transaction.cashAmount }
+                return total
+            }
+    }
     private var canSave: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         (isManagedFund
@@ -2188,6 +2313,16 @@ private struct AddHoldingView: View {
                     TextField(cryptoOnly ? "Exchange / wallet" : "Brokerage", text: $platformName)
                         .textInputAutocapitalization(.words)
                 }
+                if !cryptoOnly && ["Stocks ISA", "Lifetime ISA"].contains(account) {
+                    Section("ISA allowance") {
+                        TextField("Amount allocated this tax year (£)", text: $isaAllowanceAllocated).keyboardType(.decimalPad)
+                        Button("Allocate full current value") {
+                            isaAllowanceAllocated = String(format: "%.2f", allocationValue)
+                        }
+                        Text("Current-year Buy and Deposit transactions are included automatically. The full-value option allocates the holding's current value.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
                 Section("Position · GBP") {
                     if isManagedFund {
                         TextField("Units (optional)", text: $units).keyboardType(.decimalPad)
@@ -2207,12 +2342,10 @@ private struct AddHoldingView: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                if !cryptoOnly && ["Stocks ISA", "Lifetime ISA"].contains(account) {
-                    Section("ISA allowance") {
-                        TextField("Amount allocated this tax year (£)", text: $isaAllowanceAllocated).keyboardType(.decimalPad)
-                        Text("Enter the amount of this year's £20,000 ISA allowance used for this holding.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
+            }
+            .onAppear {
+                if currentYearTransactionAllocation > 0 && (Double(isaAllowanceAllocated) ?? 0) < currentYearTransactionAllocation {
+                    isaAllowanceAllocated = String(format: "%.2f", currentYearTransactionAllocation)
                 }
             }
             .navigationTitle(holding == nil ? "Add holding" : "Edit holding")
@@ -2858,7 +2991,10 @@ private struct CashAccountFormView: View {
                 if ["Cash ISA", "Lifetime ISA"].contains(accountType) {
                     Section("ISA allowance") {
                         TextField("Amount allocated this tax year (£)", text: $isaAllowanceAllocated).keyboardType(.decimalPad)
-                        Text("Enter the amount of this year's £20,000 ISA allowance used for this account.")
+                        Button("Allocate full current balance") {
+                            isaAllowanceAllocated = String(format: "%.2f", Double(balance) ?? 0)
+                        }
+                        Text("Allocate the amount subscribed during this tax year, or use the full-balance shortcut if the entire balance was contributed this year.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
