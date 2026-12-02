@@ -1,0 +1,789 @@
+{
+  "version": 1,
+  "holdings": [
+    {
+      "name": "NVIDIA",
+      "symbol": "NVDA",
+      "assetType": "Stocks",
+      "units": 1150,
+      "averageBuyPrice": 92,
+      "currentPrice": 178,
+      "currency": "GBP",
+      "updatedAt": "2026-12-02T12:00:00.000Z",
+      "accountType": "Stocks GIA",
+      "platformName": "Trading 212"
+    },
+    {
+      "name": "Microsoft",
+      "symbol": "MSFT",
+      "assetType": "Stocks",
+      "units": 720,
+      "averageBuyPrice": 285,
+      "currentPrice": 390,
+      "currency": "GBP",
+      "updatedAt": "2026-12-02T12:00:00.000Z",
+      "accountType": "Stocks GIA",
+      "platformName": "Trading 212"
+    },
+    {
+      "name": "Apple",
+      "symbol": "AAPL",
+      "assetType": "Stocks",
+      "units": 900,
+      "averageBuyPrice": 142,
+      "currentPrice": 165,
+      "currency": "GBP",
+      "updatedAt": "2026-12-02T12:00:00.000Z",
+      "accountType": "Stocks GIA",
+      "platformName": "Trading 212"
+    },
+    {
+      "name": "Amazon",
+      "symbol": "AMZN",
+      "assetType": "Stocks",
+      "units": 800,
+      "averageBuyPrice": 118,
+      "currentPrice": 166,
+      "currency": "GBP",
+      "updatedAt": "2026-12-02T12:00:00.000Z",
+      "accountType": "Stocks GIA",
+      "platformName": "Trading 212"
+    },
+    {
+      "name": "Alphabet",
+      "symbol": "GOOGL",
+      "assetType": "Stocks",
+      "units": 900,
+      "averageBuyPrice": 105,
+      "currentPrice": 148,
+      "currency": "GBP",
+      "updatedAt": "2026-12-02T12:00:00.000Z",
+      "accountType": "Stocks GIA",
+      "platformName": "Interactive Brokers"
+    },
+    {
+      "name": "Broadcom",
+      "symbol": "AVGO",
+      "assetType": "Stocks",
+      "units": 450,
+      "averageBuyPrice": 720,
+      "currentPrice": 980,
+      "currency": "GBP",
+      "updatedAt": "2026-12-02T12:00:00.000Z",
+      "accountType": "Stocks GIA",
+      "platformName": "Interactive Brokers"
+    },
+    {
+      "name": "Vanguard S&P 500 UCITS ETF",
+      "symbol": "VUAG",
+      "assetType": "ETFs",
+      "units": 5200,
+      "averageBuyPrice": 78,
+      "currentPrice": 96,
+      "currency": "GBP",
+      "updatedAt": "2026-12-02T12:00:00.000Z",
+      "accountType": "Stocks GIA",
+      "platformName": "Vanguard"
+    },
+    {
+      "name": "iShares Core MSCI World",
+      "symbol": "SWDA",
+      "assetType": "ETFs",
+      "units": 2200,
+      "averageBuyPrice": 65,
+      "currentPrice": 82,
+      "currency": "GBP",
+      "updatedAt": "2026-12-02T12:00:00.000Z",
+      "accountType": "Stocks GIA",
+      "platformName": "Vanguard"
+    },
+    {
+      "name": "Vanguard S&P 500 UCITS ETF",
+      "symbol": "VUAG",
+      "assetType": "ETFs",
+      "units": 2900,
+      "averageBuyPrice": 76,
+      "currentPrice": 96,
+      "currency": "GBP",
+      "updatedAt": "2026-12-02T12:00:00.000Z",
+      "accountType": "Stocks ISA",
+      "platformName": "Trading 212"
+    },
+    {
+      "name": "Microsoft",
+      "symbol": "MSFT",
+      "assetType": "Stocks",
+      "units": 410,
+      "averageBuyPrice": 270,
+      "currentPrice": 390,
+      "currency": "GBP",
+      "updatedAt": "2026-12-02T12:00:00.000Z",
+      "accountType": "Stocks ISA",
+      "platformName": "Trading 212"
+    },
+    {
+      "name": "Apple",
+      "symbol": "AAPL",
+      "assetType": "Stocks",
+      "units": 520,
+      "averageBuyPrice": 135,
+      "currentPrice": 165,
+      "currency": "GBP",
+      "updatedAt": "2026-12-02T12:00:00.000Z",
+      "accountType": "Stocks ISA",
+      "platformName": "Trading 212"
+    },
+    {
+      "name": "Vanguard FTSE Global All Cap",
+      "symbol": "VAFTGAG",
+      "assetType": "Managed funds",
+      "units": 4100,
+      "averageBuyPrice": 245,
+      "currentPrice": 278,
+      "currency": "GBP",
+      "updatedAt": "2026-12-02T12:00:00.000Z",
+      "accountType": "Stocks ISA",
+      "platformName": "Vanguard"
+    },
+    {
+      "name": "Ethereum",
+      "symbol": "ETH",
+      "assetType": "Crypto",
+      "units": 92,
+      "averageBuyPrice": 2450,
+      "currentPrice": 2850,
+      "currency": "GBP",
+      "updatedAt": "2026-12-02T12:00:00.000Z",
+      "accountType": "Crypto",
+      "platformName": "Coinbase"
+    },
+    {
+      "name": "Bitcoin",
+      "symbol": "BTC",
+      "assetType": "Crypto",
+      "units": 2.4,
+      "averageBuyPrice": 52000,
+      "currentPrice": 73500,
+      "currency": "GBP",
+      "updatedAt": "2026-12-02T12:00:00.000Z",
+      "accountType": "Crypto",
+      "platformName": "Coinbase"
+    },
+    {
+      "name": "Solana",
+      "symbol": "SOL",
+      "assetType": "Crypto",
+      "units": 620,
+      "averageBuyPrice": 105,
+      "currentPrice": 142,
+      "currency": "GBP",
+      "updatedAt": "2026-12-02T12:00:00.000Z",
+      "accountType": "Crypto",
+      "platformName": "Kraken"
+    }
+  ],
+  "transactions": [
+    {
+      "holdingSymbol": "NVDA",
+      "holdingName": "NVIDIA",
+      "type": "Buy",
+      "date": "2026-03-12T12:00:00.000Z",
+      "units": 100,
+      "unitPrice": 142,
+      "fee": 1,
+      "cashAmount": 0,
+      "realisedProfitLoss": 0,
+      "notes": "Monthly GIA investment"
+    },
+    {
+      "holdingSymbol": "VUAG",
+      "holdingName": "Vanguard S&P 500 UCITS ETF",
+      "type": "Buy",
+      "date": "2026-06-10T12:00:00.000Z",
+      "units": 250,
+      "unitPrice": 89,
+      "fee": 0,
+      "cashAmount": 0,
+      "realisedProfitLoss": 0,
+      "notes": "Quarterly ETF top-up"
+    },
+    {
+      "holdingSymbol": "MSFT",
+      "holdingName": "Microsoft",
+      "type": "Buy",
+      "date": "2026-08-18T12:00:00.000Z",
+      "units": 50,
+      "unitPrice": 365,
+      "fee": 1,
+      "cashAmount": 0,
+      "realisedProfitLoss": 0,
+      "notes": "Added to long-term position"
+    },
+    {
+      "holdingSymbol": "ETH",
+      "holdingName": "Ethereum",
+      "type": "Buy",
+      "date": "2026-09-03T12:00:00.000Z",
+      "units": 5,
+      "unitPrice": 2650,
+      "fee": 12,
+      "cashAmount": 0,
+      "realisedProfitLoss": 0,
+      "notes": "Crypto allocation rebalance"
+    },
+    {
+      "holdingSymbol": "AAPL",
+      "holdingName": "Apple",
+      "type": "Dividend",
+      "date": "2026-11-14T12:00:00.000Z",
+      "units": 0,
+      "unitPrice": 0,
+      "fee": 0,
+      "cashAmount": 215,
+      "realisedProfitLoss": 0,
+      "notes": "Quarterly dividend"
+    }
+  ],
+  "snapshots": [
+    {
+      "capturedAt": "2024-12-02T12:00:00.000Z",
+      "totalValue": 2735000,
+      "totalCostBasis": 2510700,
+      "stocksValue": 920000,
+      "stocksISAValue": 510000,
+      "cashValue": 255000,
+      "cryptoValue": 190000,
+      "propertyValue": 560000,
+      "pensionValue": 300000
+    },
+    {
+      "capturedAt": "2025-01-02T12:00:00.000Z",
+      "totalValue": 2744726,
+      "totalCostBasis": 2519482,
+      "stocksValue": 924025,
+      "stocksISAValue": 511594,
+      "cashValue": 254416,
+      "cryptoValue": 191425,
+      "propertyValue": 561517,
+      "pensionValue": 301750
+    },
+    {
+      "capturedAt": "2025-02-02T12:00:00.000Z",
+      "totalValue": 2754452,
+      "totalCostBasis": 2528264,
+      "stocksValue": 928050,
+      "stocksISAValue": 513188,
+      "cashValue": 253831,
+      "cryptoValue": 192850,
+      "propertyValue": 563033,
+      "pensionValue": 303500
+    },
+    {
+      "capturedAt": "2025-03-02T12:00:00.000Z",
+      "totalValue": 2764178,
+      "totalCostBasis": 2537046,
+      "stocksValue": 932075,
+      "stocksISAValue": 514781,
+      "cashValue": 253247,
+      "cryptoValue": 194275,
+      "propertyValue": 564550,
+      "pensionValue": 305250
+    },
+    {
+      "capturedAt": "2025-04-02T12:00:00.000Z",
+      "totalValue": 2773904,
+      "totalCostBasis": 2545827,
+      "stocksValue": 936100,
+      "stocksISAValue": 516375,
+      "cashValue": 252663,
+      "cryptoValue": 195700,
+      "propertyValue": 566067,
+      "pensionValue": 307000
+    },
+    {
+      "capturedAt": "2025-05-02T12:00:00.000Z",
+      "totalValue": 2783630,
+      "totalCostBasis": 2554609,
+      "stocksValue": 940125,
+      "stocksISAValue": 517969,
+      "cashValue": 252078,
+      "cryptoValue": 197125,
+      "propertyValue": 567583,
+      "pensionValue": 308750
+    },
+    {
+      "capturedAt": "2025-06-02T12:00:00.000Z",
+      "totalValue": 2793356,
+      "totalCostBasis": 2563391,
+      "stocksValue": 944150,
+      "stocksISAValue": 519563,
+      "cashValue": 251494,
+      "cryptoValue": 198550,
+      "propertyValue": 569100,
+      "pensionValue": 310500
+    },
+    {
+      "capturedAt": "2025-07-02T12:00:00.000Z",
+      "totalValue": 2803082,
+      "totalCostBasis": 2572173,
+      "stocksValue": 948175,
+      "stocksISAValue": 521156,
+      "cashValue": 250909,
+      "cryptoValue": 199975,
+      "propertyValue": 570617,
+      "pensionValue": 312250
+    },
+    {
+      "capturedAt": "2025-08-02T12:00:00.000Z",
+      "totalValue": 2812808,
+      "totalCostBasis": 2580955,
+      "stocksValue": 952200,
+      "stocksISAValue": 522750,
+      "cashValue": 250325,
+      "cryptoValue": 201400,
+      "propertyValue": 572133,
+      "pensionValue": 314000
+    },
+    {
+      "capturedAt": "2025-09-02T12:00:00.000Z",
+      "totalValue": 2822534,
+      "totalCostBasis": 2589737,
+      "stocksValue": 956225,
+      "stocksISAValue": 524344,
+      "cashValue": 249741,
+      "cryptoValue": 202825,
+      "propertyValue": 573650,
+      "pensionValue": 315750
+    },
+    {
+      "capturedAt": "2025-10-02T12:00:00.000Z",
+      "totalValue": 2832260,
+      "totalCostBasis": 2598519,
+      "stocksValue": 960250,
+      "stocksISAValue": 525938,
+      "cashValue": 249156,
+      "cryptoValue": 204250,
+      "propertyValue": 575167,
+      "pensionValue": 317500
+    },
+    {
+      "capturedAt": "2025-11-02T12:00:00.000Z",
+      "totalValue": 2841986,
+      "totalCostBasis": 2607300,
+      "stocksValue": 964275,
+      "stocksISAValue": 527531,
+      "cashValue": 248572,
+      "cryptoValue": 205675,
+      "propertyValue": 576683,
+      "pensionValue": 319250
+    },
+    {
+      "capturedAt": "2025-12-02T12:00:00.000Z",
+      "totalValue": 2851713,
+      "totalCostBasis": 2616082,
+      "stocksValue": 968300,
+      "stocksISAValue": 529125,
+      "cashValue": 247988,
+      "cryptoValue": 207100,
+      "propertyValue": 578200,
+      "pensionValue": 321000
+    },
+    {
+      "capturedAt": "2026-01-02T12:00:00.000Z",
+      "totalValue": 2861439,
+      "totalCostBasis": 2624864,
+      "stocksValue": 972325,
+      "stocksISAValue": 530719,
+      "cashValue": 247403,
+      "cryptoValue": 208525,
+      "propertyValue": 579717,
+      "pensionValue": 322750
+    },
+    {
+      "capturedAt": "2026-02-02T12:00:00.000Z",
+      "totalValue": 2871165,
+      "totalCostBasis": 2633646,
+      "stocksValue": 976350,
+      "stocksISAValue": 532313,
+      "cashValue": 246819,
+      "cryptoValue": 209950,
+      "propertyValue": 581233,
+      "pensionValue": 324500
+    },
+    {
+      "capturedAt": "2026-03-02T12:00:00.000Z",
+      "totalValue": 2880891,
+      "totalCostBasis": 2642428,
+      "stocksValue": 980375,
+      "stocksISAValue": 533906,
+      "cashValue": 246234,
+      "cryptoValue": 211375,
+      "propertyValue": 582750,
+      "pensionValue": 326250
+    },
+    {
+      "capturedAt": "2026-04-02T12:00:00.000Z",
+      "totalValue": 2890617,
+      "totalCostBasis": 2651210,
+      "stocksValue": 984400,
+      "stocksISAValue": 535500,
+      "cashValue": 245650,
+      "cryptoValue": 212800,
+      "propertyValue": 584267,
+      "pensionValue": 328000
+    },
+    {
+      "capturedAt": "2026-05-02T12:00:00.000Z",
+      "totalValue": 2900343,
+      "totalCostBasis": 2659992,
+      "stocksValue": 988425,
+      "stocksISAValue": 537094,
+      "cashValue": 245066,
+      "cryptoValue": 214225,
+      "propertyValue": 585783,
+      "pensionValue": 329750
+    },
+    {
+      "capturedAt": "2026-06-02T12:00:00.000Z",
+      "totalValue": 2910069,
+      "totalCostBasis": 2668773,
+      "stocksValue": 992450,
+      "stocksISAValue": 538688,
+      "cashValue": 244481,
+      "cryptoValue": 215650,
+      "propertyValue": 587300,
+      "pensionValue": 331500
+    },
+    {
+      "capturedAt": "2026-07-02T12:00:00.000Z",
+      "totalValue": 2919795,
+      "totalCostBasis": 2677555,
+      "stocksValue": 996475,
+      "stocksISAValue": 540281,
+      "cashValue": 243897,
+      "cryptoValue": 217075,
+      "propertyValue": 588817,
+      "pensionValue": 333250
+    },
+    {
+      "capturedAt": "2026-08-02T12:00:00.000Z",
+      "totalValue": 2929521,
+      "totalCostBasis": 2686337,
+      "stocksValue": 1000500,
+      "stocksISAValue": 541875,
+      "cashValue": 243312,
+      "cryptoValue": 218500,
+      "propertyValue": 590333,
+      "pensionValue": 335000
+    },
+    {
+      "capturedAt": "2026-09-02T12:00:00.000Z",
+      "totalValue": 2939247,
+      "totalCostBasis": 2695119,
+      "stocksValue": 1004525,
+      "stocksISAValue": 543469,
+      "cashValue": 242728,
+      "cryptoValue": 219925,
+      "propertyValue": 591850,
+      "pensionValue": 336750
+    },
+    {
+      "capturedAt": "2026-10-02T12:00:00.000Z",
+      "totalValue": 2948973,
+      "totalCostBasis": 2703901,
+      "stocksValue": 1008550,
+      "stocksISAValue": 545063,
+      "cashValue": 242144,
+      "cryptoValue": 221350,
+      "propertyValue": 593367,
+      "pensionValue": 338500
+    },
+    {
+      "capturedAt": "2026-11-02T12:00:00.000Z",
+      "totalValue": 2958699,
+      "totalCostBasis": 2712683,
+      "stocksValue": 1012575,
+      "stocksISAValue": 546656,
+      "cashValue": 241559,
+      "cryptoValue": 222775,
+      "propertyValue": 594883,
+      "pensionValue": 340250
+    },
+    {
+      "capturedAt": "2026-12-02T12:00:00.000Z",
+      "totalValue": 5473340,
+      "totalCostBasis": 4980739,
+      "stocksValue": 2020600,
+      "stocksISAValue": 1708900,
+      "cashValue": 242200,
+      "cryptoValue": 526640,
+      "propertyValue": 615000,
+      "pensionValue": 360000
+    }
+  ],
+  "cashAccounts": [
+    {
+      "name": "Chase Saver",
+      "balance": 85000,
+      "accountType": "Accessible savings",
+      "interestRate": 4.1,
+      "interestCalculation": "Monthly",
+      "interestPaymentDate": "2026-12-31T12:00:00.000Z",
+      "openedDate": "2025-05-01T12:00:00.000Z",
+      "updatedAt": "2026-12-02T12:00:00.000Z"
+    },
+    {
+      "name": "Nationwide Triple Access Saver",
+      "balance": 42000,
+      "accountType": "Accessible savings",
+      "interestRate": 3.75,
+      "interestCalculation": "Monthly",
+      "interestPaymentDate": "2026-12-15T12:00:00.000Z",
+      "openedDate": "2025-11-01T12:00:00.000Z",
+      "updatedAt": "2026-12-02T12:00:00.000Z"
+    },
+    {
+      "name": "First Direct Regular Saver",
+      "balance": 7200,
+      "accountType": "Regular savings",
+      "interestRate": 7,
+      "interestCalculation": "Monthly",
+      "monthlyDeposit": 300,
+      "openedDate": "2026-01-01T12:00:00.000Z",
+      "numberOfDeposits": 12,
+      "updatedAt": "2026-12-02T12:00:00.000Z"
+    },
+    {
+      "name": "NatWest Digital Regular Saver",
+      "balance": 4800,
+      "accountType": "Regular savings",
+      "interestRate": 6.17,
+      "interestCalculation": "Monthly",
+      "monthlyDeposit": 150,
+      "openedDate": "2026-03-01T12:00:00.000Z",
+      "numberOfDeposits": 10,
+      "updatedAt": "2026-12-02T12:00:00.000Z"
+    },
+    {
+      "name": "Atom 1 Year Fixed Saver",
+      "balance": 50000,
+      "accountType": "Fixed savings",
+      "interestRate": 4.35,
+      "interestCalculation": "At maturity",
+      "maturityDate": "2027-04-30T12:00:00.000Z",
+      "interestPaymentDate": "2027-04-30T12:00:00.000Z",
+      "openedDate": "2026-04-30T12:00:00.000Z",
+      "updatedAt": "2026-12-02T12:00:00.000Z"
+    },
+    {
+      "name": "Premium Bonds",
+      "balance": 50000,
+      "accountType": "Premium Bonds",
+      "interestRate": 3.8,
+      "updatedAt": "2026-12-02T12:00:00.000Z"
+    },
+    {
+      "name": "Monzo Current Account",
+      "balance": 3200,
+      "accountType": "Current account",
+      "interestRate": 0,
+      "updatedAt": "2026-12-02T12:00:00.000Z"
+    },
+    {
+      "name": "Vanguard Cash ISA",
+      "balance": 45000,
+      "accountType": "Cash ISA",
+      "interestRate": 3.6,
+      "interestCalculation": "Monthly",
+      "interestPaymentDate": "2026-12-31T12:00:00.000Z",
+      "openedDate": "2026-04-06T12:00:00.000Z",
+      "updatedAt": "2026-12-02T12:00:00.000Z"
+    }
+  ],
+  "properties": [
+    {
+      "assetID": "4b78a2f1-0c5d-4a81-9a10-0a2d5e4b8c11",
+      "name": "Edinburgh City Centre Flat",
+      "category": "Property",
+      "currentValue": 485000,
+      "mortgageBalance": 185000,
+      "updatedAt": "2026-12-02T12:00:00.000Z"
+    },
+    {
+      "assetID": "6c8e9f20-1d3a-4b5c-8e7f-2a1b3c4d5e61",
+      "name": "Glasgow West End Buy-to-Let",
+      "category": "Property",
+      "currentValue": 325000,
+      "mortgageBalance": 142000,
+      "updatedAt": "2026-12-02T12:00:00.000Z"
+    },
+    {
+      "assetID": "8d9f0a12-2e4b-4c6d-9f80-3b2c4d5e6f72",
+      "name": "Porsche 911 Carrera GTS",
+      "category": "Vehicle",
+      "currentValue": 118000,
+      "mortgageBalance": 28000,
+      "updatedAt": "2026-12-02T12:00:00.000Z"
+    },
+    {
+      "assetID": "9e0a1b23-3f5c-4d7e-a091-4c3d5e6f7083",
+      "name": "Classic Watch Collection",
+      "category": "Valuables",
+      "currentValue": 42000,
+      "mortgageBalance": 0,
+      "updatedAt": "2026-12-02T12:00:00.000Z"
+    }
+  ],
+  "assetPayments": [
+    {
+      "assetID": "4b78a2f1-0c5d-4a81-9a10-0a2d5e4b8c11",
+      "paymentType": "Mortgage payment",
+      "date": "2026-11-01T12:00:00.000Z",
+      "amount": 1250
+    },
+    {
+      "assetID": "6c8e9f20-1d3a-4b5c-8e7f-2a1b3c4d5e61",
+      "paymentType": "Rental income",
+      "date": "2026-11-05T12:00:00.000Z",
+      "amount": 1850
+    },
+    {
+      "assetID": "6c8e9f20-1d3a-4b5c-8e7f-2a1b3c4d5e61",
+      "paymentType": "Maintenance",
+      "date": "2026-10-12T12:00:00.000Z",
+      "amount": 320
+    },
+    {
+      "assetID": "8d9f0a12-2e4b-4c6d-9f80-3b2c4d5e6f72",
+      "paymentType": "Insurance",
+      "date": "2026-09-20T12:00:00.000Z",
+      "amount": 1850
+    }
+  ],
+  "pensions": [
+    {
+      "name": "Scottish Widows Workplace Pension",
+      "totalValue": 248000,
+      "updatedAt": "2026-12-02T12:00:00.000Z"
+    },
+    {
+      "name": "Vanguard SIPP",
+      "totalValue": 112000,
+      "updatedAt": "2026-12-02T12:00:00.000Z"
+    }
+  ],
+  "prizes": [
+    {
+      "accountName": "Premium Bonds",
+      "month": "2026-08-01T12:00:00.000Z",
+      "expectedPrize": 158,
+      "actualPrize": 100,
+      "reinvested": true,
+      "recordedAt": "2026-12-02T12:00:00.000Z"
+    },
+    {
+      "accountName": "Premium Bonds",
+      "month": "2026-09-01T12:00:00.000Z",
+      "expectedPrize": 158,
+      "actualPrize": 0,
+      "reinvested": false,
+      "recordedAt": "2026-12-02T12:00:00.000Z"
+    },
+    {
+      "accountName": "Premium Bonds",
+      "month": "2026-10-01T12:00:00.000Z",
+      "expectedPrize": 158,
+      "actualPrize": 250,
+      "reinvested": true,
+      "recordedAt": "2026-12-02T12:00:00.000Z"
+    },
+    {
+      "accountName": "Premium Bonds",
+      "month": "2026-11-01T12:00:00.000Z",
+      "expectedPrize": 158,
+      "actualPrize": 25,
+      "reinvested": true,
+      "recordedAt": "2026-12-02T12:00:00.000Z"
+    }
+  ],
+  "dividends": [
+    {
+      "holdingSymbol": "AAPL",
+      "holdingName": "Apple",
+      "accountType": "Stocks GIA",
+      "paymentDate": "2026-03-15T12:00:00.000Z",
+      "amount": 185,
+      "notes": "Quarterly dividend"
+    },
+    {
+      "holdingSymbol": "MSFT",
+      "holdingName": "Microsoft",
+      "accountType": "Stocks ISA",
+      "paymentDate": "2026-06-12T12:00:00.000Z",
+      "amount": 142,
+      "notes": "Quarterly dividend"
+    },
+    {
+      "holdingSymbol": "VUAG",
+      "holdingName": "Vanguard S&P 500 UCITS ETF",
+      "accountType": "Stocks ISA",
+      "paymentDate": "2026-09-20T12:00:00.000Z",
+      "amount": 386,
+      "notes": "ETF distribution"
+    },
+    {
+      "holdingSymbol": "GOOGL",
+      "holdingName": "Alphabet",
+      "accountType": "Stocks GIA",
+      "paymentDate": "2026-12-01T12:00:00.000Z",
+      "amount": 96,
+      "notes": "Quarterly dividend"
+    }
+  ],
+  "interestPayments": [
+    {
+      "date": "2026-01-31T12:00:00.000Z",
+      "amount": 265.4
+    },
+    {
+      "date": "2026-02-28T12:00:00.000Z",
+      "amount": 274.8
+    },
+    {
+      "date": "2026-03-31T12:00:00.000Z",
+      "amount": 281.2
+    },
+    {
+      "date": "2026-04-30T12:00:00.000Z",
+      "amount": 290.1
+    },
+    {
+      "date": "2026-05-31T12:00:00.000Z",
+      "amount": 286.7
+    },
+    {
+      "date": "2026-06-30T12:00:00.000Z",
+      "amount": 294.3
+    },
+    {
+      "date": "2026-07-31T12:00:00.000Z",
+      "amount": 301.6
+    },
+    {
+      "date": "2026-08-31T12:00:00.000Z",
+      "amount": 298.2
+    },
+    {
+      "date": "2026-09-30T12:00:00.000Z",
+      "amount": 305.9
+    },
+    {
+      "date": "2026-10-31T12:00:00.000Z",
+      "amount": 311.4
+    },
+    {
+      "date": "2026-11-30T12:00:00.000Z",
+      "amount": 308.7
+    }
+  ]
+}
