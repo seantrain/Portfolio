@@ -1016,23 +1016,47 @@ private struct SettingsView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("Bottom navigation") {
-                    ForEach(PortfolioTab.allCases) { tab in
+                    HStack {
+                        Image(systemName: PortfolioTab.overview.symbol).foregroundStyle(.secondary)
+                        Text(PortfolioTab.overview.rawValue)
+                        Spacer()
+                        Text("Always shown").font(.caption).foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(editableTabOrder.dropFirst()), id: \.self) { rawValue in
+                        if let tab = PortfolioTab(rawValue: rawValue) {
+                            HStack {
+                                Image(systemName: tab.symbol).foregroundStyle(.secondary)
+                                Text(tab.rawValue)
+                                Spacer()
+                                Button {
+                                    editableTabOrder.removeAll { $0 == rawValue }
+                                    tabOrderStorage = editableTabOrder.joined(separator: "|")
+                                } label: {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .onMove(perform: moveSelectedTabs)
+                    ForEach(PortfolioTab.allCases.filter { $0 != .overview && !editableTabOrder.contains($0.rawValue) }) { tab in
                         HStack {
                             Image(systemName: tab.symbol).foregroundStyle(.secondary)
                             Text(tab.rawValue)
                             Spacer()
-                            if tab == .overview { Text("Always shown").font(.caption).foregroundStyle(.secondary) }
-                            else {
-                                Button {
-                                    if editableTabOrder.contains(tab.rawValue) { editableTabOrder.removeAll { $0 == tab.rawValue } }
-                                    else if editableTabOrder.count < 6 { editableTabOrder.append(tab.rawValue) }
+                            Button {
+                                if editableTabOrder.count < 6 {
+                                    editableTabOrder.append(tab.rawValue)
                                     tabOrderStorage = editableTabOrder.joined(separator: "|")
-                                } label: { Image(systemName: editableTabOrder.contains(tab.rawValue) ? "checkmark.circle.fill" : "plus.circle").foregroundStyle(editableTabOrder.contains(tab.rawValue) ? Color.accentColor : Color.secondary) }
-                                .buttonStyle(.plain).disabled(!editableTabOrder.contains(tab.rawValue) && editableTabOrder.count >= 6)
+                                }
+                            } label: {
+                                Image(systemName: "plus.circle").foregroundStyle(Color.secondary)
                             }
+                            .buttonStyle(.plain)
+                            .disabled(editableTabOrder.count >= 6)
                         }
                     }
-                    Text("\(editableTabOrder.count) of 6 sections selected. Overview is fixed.").font(.footnote).foregroundStyle(.secondary)
+                    Text("\(editableTabOrder.count) of 6 sections selected. Drag selected sections to reorder them. Overview is fixed.").font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("Portfolio data") {
                     Button("Export all data", systemImage: "square.and.arrow.up") { exportPortfolioData() }
@@ -1084,6 +1108,13 @@ private struct SettingsView: View {
                 Text("This permanently deletes every saved snapshot. Your holdings and transactions will not be affected.")
             }
         }
+    }
+
+    private func moveSelectedTabs(from source: IndexSet, to destination: Int) {
+        var movableTabs = Array(editableTabOrder.dropFirst())
+        movableTabs.move(fromOffsets: source, toOffset: destination)
+        editableTabOrder = [PortfolioTab.overview.rawValue] + movableTabs
+        tabOrderStorage = editableTabOrder.joined(separator: "|")
     }
 
     private func exportPortfolioData() {
