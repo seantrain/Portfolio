@@ -182,7 +182,7 @@ final class CashAccount {
     var openedDate: Date? = nil
     var numberOfDeposits: Int? = nil
     var updatedAt: Date
-    var isDebt: Bool { accountType == "Credit card" || accountType == "Loan" }
+    var isDebt: Bool { ["Credit card", "Loan", "Overdraft"].contains(accountType) }
     var netBalance: Double { isDebt ? -abs(balance) : balance }
 
     init(name: String, balance: Double, accountType: String = "Accessible savings",
@@ -277,6 +277,8 @@ struct ContentView: View {
     @State private var selectedTab: PortfolioTab = .overview
     @State private var isLocked = UserDefaults.standard.bool(forKey: "portfolioAppLockEnabled")
     @State private var isAuthenticating = false
+    @State private var isNumbersHidden = false
+    @State private var isUnlockingNumbers = false
     @AppStorage("portfolioAppLockEnabled") private var appLockEnabled = false
     @AppStorage("portfolioAppearance") private var appearance = "system"
     @AppStorage("portfolioTabOrder") private var tabOrderStorage = PortfolioTab.defaultOrder.joined(separator: "|")
@@ -299,6 +301,21 @@ struct ContentView: View {
                     .tint(.accentColor)
                     .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
                 bottomNavigationBar
+            }
+            .blur(radius: isNumbersHidden ? 12 : 0)
+            if isNumbersHidden {
+                VStack(spacing: 12) {
+                    Image(systemName: "eye.slash.fill").font(.title2)
+                    Text("Portfolio values hidden").font(.headline)
+                    Button(action: authenticateNumbers) {
+                        Label("Unlock with Face ID or passcode", systemImage: "faceid")
+                            .font(.headline).padding(.horizontal, 18).padding(.vertical, 12)
+                            .background(Color.accentColor, in: Capsule()).foregroundStyle(.white)
+                    }
+                    .disabled(isUnlockingNumbers)
+                }
+                .padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                .zIndex(5)
             }
             if appLockEnabled && isLocked {
                 PortfolioLockView(onUnlock: authenticate).transition(.opacity).zIndex(10)
@@ -334,6 +351,23 @@ struct ContentView: View {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 900_000_000_000)
                 if !Task.isCancelled { await refreshPrices() }
+            }
+        }
+    }
+
+    private func authenticateNumbers() {
+        guard !isUnlockingNumbers else { return }
+        isUnlockingNumbers = true
+        let context = LAContext()
+        var policyError: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &policyError) else {
+            isUnlockingNumbers = false
+            return
+        }
+        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Reveal your portfolio values") { success, _ in
+            DispatchQueue.main.async {
+                isUnlockingNumbers = false
+                if success { isNumbersHidden = false }
             }
         }
     }
@@ -570,8 +604,14 @@ private struct OverviewTabView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("TOTAL NET WORTH").font(.caption.weight(.bold)).tracking(1.1).foregroundStyle(.secondary)
-                        Text(totalValue, format: .currency(code: "GBP"))
-                            .font(.system(size: 38, weight: .bold, design: .rounded)).minimumScaleFactor(0.65).lineLimit(1)
+                        Button {
+                            isNumbersHidden = true
+                        } label: {
+                            Text(totalValue, format: .currency(code: "GBP"))
+                                .font(.system(size: 38, weight: .bold, design: .rounded)).minimumScaleFactor(0.65).lineLimit(1)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Total net worth. Tap to hide portfolio values.")
                         Text("Combined value across all seven portfolio areas").font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(20).frame(maxWidth: .infinity, alignment: .leading)
@@ -1000,7 +1040,6 @@ private struct HoldingSectionView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showingAdd = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add holding")
                 }
-                ToolbarItem(placement: .topBarTrailing) { MoreMenuButton(onShowPension: onShowPension) }
             }
             .sheet(isPresented: $showingAdd) {
                 AddHoldingView(defaultAccount: account == "Crypto" ? "Stocks GIA" : account, cryptoOnly: account == "Crypto")
@@ -1463,7 +1502,6 @@ private struct CashTabView: View {
             .navigationTitle("Cash")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button { showingAdd = true } label: { Image(systemName: "plus") } }
-                ToolbarItem(placement: .topBarTrailing) { MoreMenuButton(onShowPension: onShowPension) }
             }
             .sheet(isPresented: $showingAdd) { CashAccountFormView() }
         }
@@ -1607,7 +1645,7 @@ private struct CashAccountFormView: View {
     @State private var monthlyDeposit: String
     @State private var openedDate: Date
     @State private var numberOfDeposits: String
-    private let accountTypes = ["Accessible savings", "Fixed savings", "Regular savings", "Premium Bonds", "Current account", "Credit card", "Loan"]
+    private let accountTypes = ["Accessible savings", "Fixed savings", "Regular savings", "Premium Bonds", "Current account", "Credit card", "Loan", "Overdraft"]
 
     init(account: CashAccount? = nil) {
         self.account = account
@@ -1631,11 +1669,11 @@ private struct CashAccountFormView: View {
                         ForEach(accountTypes, id: \.self) { Text($0).tag($0) }
                     }
                     .onChange(of: accountType) { _, newValue in
-                        if ["Current account", "Premium Bonds", "Credit card", "Loan"].contains(newValue) { hasMaturityDate = false }
-                        if newValue == "Credit card" || newValue == "Loan" { interestRate = ""; monthlyDeposit = "" }
+                        if ["Current account", "Premium Bonds", "Credit card", "Loan", "Overdraft"].contains(newValue) { hasMaturityDate = false }
+                        if ["Credit card", "Loan", "Overdraft"].contains(newValue) { interestRate = ""; monthlyDeposit = "" }
                     }
-                    TextField(accountType == "Credit card" || accountType == "Loan" ? "Amount owed (£)" : "Balance (£)", text: $balance).keyboardType(.decimalPad)
-                    if !["Credit card", "Loan", "Current account"].contains(accountType) {
+                    TextField(["Credit card", "Loan", "Overdraft"].contains(accountType) ? "Amount owed (£)" : "Balance (£)", text: $balance).keyboardType(.decimalPad)
+                    if !["Credit card", "Loan", "Overdraft", "Current account"].contains(accountType) {
                         TextField(accountType == "Premium Bonds" ? "Prize fund rate (%)" : "Interest rate (% AER)", text: $interestRate).keyboardType(.decimalPad)
                         if accountType != "Premium Bonds" {
                             Picker("Interest calculation", selection: $interestCalculation) {
@@ -1653,7 +1691,7 @@ private struct CashAccountFormView: View {
                         Text("Deposits are assumed to be made on the 1st of each month.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    if !["Premium Bonds", "Current account", "Credit card", "Loan"].contains(accountType) {
+                    if !["Premium Bonds", "Current account", "Credit card", "Loan", "Overdraft"].contains(accountType) {
                         Toggle("Has a maturity date", isOn: $hasMaturityDate)
                         if hasMaturityDate {
                             DatePicker("Maturity date", selection: $maturityDate, displayedComponents: .date)
@@ -1676,8 +1714,8 @@ private struct CashAccountFormView: View {
             account.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
             account.balance = amount
             account.accountType = accountType
-            account.interestRate = ["Credit card", "Loan", "Current account"].contains(accountType) || interestRate.isEmpty ? nil : Double(interestRate)
-            account.maturityDate = hasMaturityDate && !["Premium Bonds", "Current account", "Credit card", "Loan"].contains(accountType) ? maturityDate : nil
+            account.interestRate = ["Credit card", "Loan", "Overdraft", "Current account"].contains(accountType) || interestRate.isEmpty ? nil : Double(interestRate)
+            account.maturityDate = hasMaturityDate && !["Premium Bonds", "Current account", "Credit card", "Loan", "Overdraft"].contains(accountType) ? maturityDate : nil
             account.interestCalculation = interestCalculation
             account.monthlyDeposit = accountType == "Regular savings" ? Double(monthlyDeposit) : nil
             account.openedDate = ["Fixed savings", "Regular savings"].contains(accountType) ? openedDate : nil
@@ -1686,8 +1724,8 @@ private struct CashAccountFormView: View {
         } else {
             let newAccount = CashAccount(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
                 balance: amount, accountType: accountType,
-                interestRate: ["Credit card", "Loan", "Current account"].contains(accountType) || interestRate.isEmpty ? nil : Double(interestRate),
-                maturityDate: hasMaturityDate && !["Premium Bonds", "Current account", "Credit card", "Loan"].contains(accountType) ? maturityDate : nil)
+                interestRate: ["Credit card", "Loan", "Overdraft", "Current account"].contains(accountType) || interestRate.isEmpty ? nil : Double(interestRate),
+                maturityDate: hasMaturityDate && !["Premium Bonds", "Current account", "Credit card", "Loan", "Overdraft"].contains(accountType) ? maturityDate : nil)
             newAccount.interestCalculation = interestCalculation
             newAccount.monthlyDeposit = accountType == "Regular savings" ? Double(monthlyDeposit) : nil
             newAccount.openedDate = ["Fixed savings", "Regular savings"].contains(accountType) ? openedDate : nil
@@ -1760,7 +1798,6 @@ private struct PropertyTabView: View {
             .navigationTitle("Property")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button { showingAdd = true } label: { Image(systemName: "plus") } }
-                ToolbarItem(placement: .topBarTrailing) { MoreMenuButton(onShowPension: onShowPension) }
             }
             .sheet(isPresented: $showingAdd) { PropertyFormView() }
         }
