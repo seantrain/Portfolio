@@ -35,6 +35,19 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
+      - name: Capture app screenshot
+        run: |
+          DEVICE_ID=$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ {print $2; exit}')
+          test -n "$DEVICE_ID"
+          xcrun simctl boot "$DEVICE_ID" || true
+          xcrun simctl bootstatus "$DEVICE_ID" -b
+          xcrun simctl status_bar "$DEVICE_ID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+          xcrun simctl install "$DEVICE_ID" build/SimulatorDerivedData/Build/Products/Debug-iphonesimulator/Portfolio.app
+          xcrun simctl launch "$DEVICE_ID" com.seantrain.Portfolio
+          sleep 8
+          mkdir -p docs/screenshots
+          xcrun simctl io "$DEVICE_ID" screenshot docs/screenshots/overview.png
+
       - name: Build for physical iPhone
         run: |
           xcodebuild \
@@ -60,6 +73,13 @@ jobs:
         with:
           name: Portfolio-unsigned-ipa
           path: Portfolio-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Upload app screenshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Portfolio-screenshots
+          path: docs/screenshots/
           if-no-files-found: error
 
       - name: Upload build log
