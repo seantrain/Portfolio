@@ -270,9 +270,11 @@ final class DividendPayment {
 
 @Model
 final class PensionBalance {
+    var name: String = "Pension"
     var totalValue: Double
     var updatedAt: Date
-    init(totalValue: Double) {
+    init(name: String = "Pension", totalValue: Double) {
+        self.name = name
         self.totalValue = totalValue
         self.updatedAt = .now
     }
@@ -280,6 +282,7 @@ final class PensionBalance {
 
 @Model
 final class PropertyAsset {
+    var assetID: UUID = UUID()
     var name: String
     var category: String = "Property"
     var currentValue: Double
@@ -287,6 +290,7 @@ final class PropertyAsset {
     var updatedAt: Date
 
     init(name: String, currentValue: Double, mortgageBalance: Double, category: String = "Property") {
+        self.assetID = UUID()
         self.name = name
         self.category = category
         self.currentValue = currentValue
@@ -294,7 +298,22 @@ final class PropertyAsset {
         self.updatedAt = .now
     }
 
-    var equity: Double { category == "Property" ? currentValue - mortgageBalance : currentValue }
+    var equity: Double { currentValue - (["Property", "Vehicle"].contains(category) ? mortgageBalance : 0) }
+}
+
+@Model
+final class AssetPayment {
+    var assetID: UUID
+    var paymentType: String
+    var date: Date
+    var amount: Double
+
+    init(assetID: UUID, paymentType: String, date: Date = .now, amount: Double) {
+        self.assetID = assetID
+        self.paymentType = paymentType
+        self.date = date
+        self.amount = amount
+    }
 }
 
 struct ContentView: View {
@@ -323,7 +342,7 @@ struct ContentView: View {
     private var investmentValue: Double { holdings.reduce(0) { $0 + $1.marketValue } }
     private var cashValue: Double { cashAccounts.reduce(0) { $0 + $1.netBalance } }
     private var propertyEquity: Double { properties.reduce(0) { $0 + $1.equity } }
-    private var pensionValue: Double { pensionBalances.first?.totalValue ?? 0 }
+    private var pensionValue: Double { pensionBalances.reduce(0) { $0 + $1.totalValue } }
     private var totalValue: Double { investmentValue + cashValue + propertyEquity + pensionValue }
 
     var body: some View {
@@ -442,7 +461,7 @@ struct ContentView: View {
         case .property:
             PropertyTabView(properties: properties, snapshots: snapshots, onShowPension: { selectedTab = .pension })
         case .pension:
-            PensionTabView(pension: pensionBalances.first, snapshots: snapshots)
+            PensionTabView(pensions: pensionBalances, snapshots: snapshots)
         }
     }
 
@@ -490,7 +509,7 @@ struct ContentView: View {
         let cash = cashAccounts.reduce(0) { $0 + $1.netBalance }
         let crypto = holdings.filter { $0.assetType == "Crypto" }.reduce(0) { $0 + $1.marketValue }
         let property = properties.reduce(0) { $0 + $1.equity }
-        let pension = pensionBalances.first?.totalValue ?? 0
+        let pension = pensionBalances.reduce(0) { $0 + $1.totalValue }
         let total = stocks + isa + cash + crypto + property + pension
         guard total > 0 else { return }
         let now = Date.now
@@ -724,10 +743,12 @@ private struct OverviewTabView: View {
 
 private struct PensionTabView: View {
     @Environment(\.portfolioNumbersHidden) private var numbersHidden
-    let pension: PensionBalance?
+    let pensions: [PensionBalance]
     let snapshots: [PortfolioSnapshot]
-    @State private var showingEdit = false
-    private var value: Double { pension?.totalValue ?? 0 }
+    @State private var showingAdd = false
+    private var value: Double { pensions.reduce(0) { $0 + $1.totalValue } }
+    private var sortedPensions: [PensionBalance] { pensions.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending } }
+
     var body: some View {
         NavigationStack {
             List {
@@ -735,32 +756,81 @@ private struct PensionTabView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         PrivacyText(value: value.formatted(.currency(code: "GBP")))
                             .font(.system(size: 32, weight: .bold, design: .rounded))
-                        Text("Total pension value").font(.caption).foregroundStyle(.secondary)
+                        Text(pensions.count == 1 ? "Total value across 1 pension" : "Total value across \(pensions.count) pensions")
+                            .font(.caption).foregroundStyle(.secondary)
                     }.padding(.vertical, 6)
-                    if !numbersHidden {
-                        Button { showingEdit = true } label: {
-                            Label(pension == nil ? "Add pension value" : "Update pension value", systemImage: "pencil")
-                        }
-                    }
                 }
                 Section {
                     PortfolioHistoryChart(title: "Pension value over time",
                         points: snapshots.compactMap { point in point.pensionValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } })
                         .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 }
+                if sortedPensions.count > 1 {
+                    Section("Pensions") {
+                        ForEach(sortedPensions) { pension in
+                            NavigationLink { PensionDetailView(pension: pension) } label: { PensionFolderRow(pension: pension) }
+                        }
+                    }
+                } else if let pension = sortedPensions.first {
+                    Section("Pension") {
+                        NavigationLink { PensionDetailView(pension: pension) } label: { PensionFolderRow(pension: pension) }
+                    }
+                } else {
+                    ContentUnavailableView("No pensions yet", systemImage: "building.columns",
+                        description: Text("Tap + to add your first pension."))
+                }
                 Section {
-                    Text("Your pension is included in Total Net Worth, but excluded from Liquid Assets.")
+                    Text("Your pensions are included in Total Net Worth, but excluded from Liquid Assets.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("Pension")
             .toolbar {
                 if !numbersHidden {
-                    ToolbarItem(placement: .topBarTrailing) { Button { showingEdit = true } label: { Image(systemName: "pencil") } }
+                    ToolbarItem(placement: .topBarTrailing) { Button { showingAdd = true } label: { Image(systemName: "plus") } }
                 }
             }
-            .sheet(isPresented: $showingEdit) { PensionValueFormView(pension: pension) }
+            .sheet(isPresented: $showingAdd) { PensionValueFormView(pension: nil) }
         }
+    }
+}
+
+private struct PensionFolderRow: View {
+    @Environment(\.portfolioNumbersHidden) private var numbersHidden
+    let pension: PensionBalance
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "building.columns.fill").font(.system(size: 26))
+                .foregroundStyle(Color.accentColor).frame(width: 42, height: 42)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(numbersHidden ? "Hidden pension" : pension.name).font(.subheadline.weight(.semibold))
+                Text("Pension").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            PrivacyText(value: pension.totalValue.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
+        }.padding(.vertical, 5)
+    }
+}
+
+private struct PensionDetailView: View {
+    @Environment(\.portfolioNumbersHidden) private var numbersHidden
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    let pension: PensionBalance
+    @State private var showingEdit = false
+    var body: some View {
+        List {
+            Section("Valuation") {
+                LabeledContent("Current value") { PrivacyText(value: pension.totalValue.formatted(.currency(code: "GBP"))) }
+                LabeledContent("Last updated", value: pension.updatedAt.formatted(date: .abbreviated, time: .omitted))
+            }
+            Section {
+                if !numbersHidden { Button("Edit pension") { showingEdit = true } }
+                Button("Delete pension", role: .destructive) { modelContext.delete(pension); dismiss() }
+            }
+        }
+        .navigationTitle(pension.name)
+        .sheet(isPresented: $showingEdit) { PensionValueFormView(pension: pension) }
     }
 }
 
@@ -768,36 +838,39 @@ private struct PensionValueFormView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     let pension: PensionBalance?
+    @State private var name: String
     @State private var value: String
     init(pension: PensionBalance?) {
         self.pension = pension
+        _name = State(initialValue: pension?.name ?? "")
         _value = State(initialValue: pension.map { String($0.totalValue) } ?? "")
     }
     var body: some View {
         NavigationStack {
             Form {
-                Section("Pension valuation") {
-                    TextField("Total pension value (£)", text: $value).keyboardType(.decimalPad)
-                    Text("Enter the combined current value of your pension savings.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                Section("Pension") {
+                    TextField("Pension provider / name", text: $name)
+                    TextField("Current value (£)", text: $value).keyboardType(.decimalPad)
                 }
             }
-            .navigationTitle(pension == nil ? "Add pension value" : "Update pension value")
+            .navigationTitle(pension == nil ? "Add pension" : "Edit pension")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save).disabled((Double(value) ?? -1) < 0 || Double(value) == nil)
+                    Button("Save", action: save).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (Double(value) ?? -1) < 0 || Double(value) == nil)
                 }
             }
         }
     }
     private func save() {
         guard let amount = Double(value), amount >= 0 else { return }
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if let pension {
+            pension.name = trimmedName
             pension.totalValue = amount
             pension.updatedAt = .now
         } else {
-            modelContext.insert(PensionBalance(totalValue: amount))
+            modelContext.insert(PensionBalance(name: trimmedName, totalValue: amount))
         }
         dismiss()
     }
@@ -1054,7 +1127,7 @@ private struct HoldingSectionView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 5) {
                         PrivacyText(value: total.formatted(.currency(code: "GBP"))).font(.system(size: 30, weight: .bold, design: .rounded))
-                        PrivacyText(value: "\(filtered.count) holdings").font(.caption).foregroundStyle(.secondary)
+                        PrivacyText(value: filtered.count == 1 ? "1 holding" : "\(filtered.count) holdings").font(.caption).foregroundStyle(.secondary)
                         if account != "Crypto" {
                             HStack(spacing: 16) {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -1090,9 +1163,9 @@ private struct HoldingSectionView: View {
                 ForEach(sortedGroupedHoldings, id: \.key) { group in
                     Section {
                         NavigationLink {
-                            BrokerageFolderView(name: group.key, holdings: group.value)
+                            BrokerageFolderView(name: group.key, holdings: group.value, itemNoun: account == "Crypto" ? "crypto asset" : "stock")
                         } label: {
-                            BrokerageFolderRow(name: group.key, holdings: group.value)
+                            BrokerageFolderRow(name: group.key, holdings: group.value, itemNoun: account == "Crypto" ? "crypto asset" : "stock")
                         }
 
                     }
@@ -1158,6 +1231,7 @@ private struct BrokerageFolderRow: View {
     @Environment(\.portfolioNumbersHidden) private var numbersHidden
     let name: String
     let holdings: [Holding]
+    let itemNoun: String
     private var value: Double { holdings.reduce(0) { $0 + $1.marketValue } }
     private var profit: Double { holdings.reduce(0) { $0 + $1.profitLoss } }
     private var cost: Double { holdings.reduce(0) { $0 + $1.costBasis } }
@@ -1168,7 +1242,7 @@ private struct BrokerageFolderRow: View {
                 .frame(width: 42, height: 42)
             VStack(alignment: .leading, spacing: 4) {
                 Text(numbersHidden ? "Hidden folder" : name).font(.subheadline.weight(.semibold))
-                PrivacyText(value: "\(holdings.count) stocks").font(.caption).foregroundStyle(.secondary)
+                PrivacyText(value: holdings.count == 1 ? "1 \(itemNoun)" : "\(holdings.count) \(itemNoun == "stock" ? "stocks" : "crypto assets")").font(.caption).foregroundStyle(.secondary)
                 Text("Overall profit / loss").font(.caption2).foregroundStyle(.tertiary)
             }
             Spacer()
@@ -1187,6 +1261,7 @@ private struct BrokerageFolderView: View {
     @Environment(\.portfolioNumbersHidden) private var numbersHidden
     let name: String
     let holdings: [Holding]
+    let itemNoun: String
     @State private var showingAdd = false
     private var totalValue: Double { holdings.reduce(0) { $0 + $1.marketValue } }
     private var totalProfit: Double { holdings.reduce(0) { $0 + $1.profitLoss } }
@@ -1199,7 +1274,7 @@ private struct BrokerageFolderView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     PrivacyText(value: totalValue.formatted(.currency(code: "GBP")))
                         .font(.system(size: 30, weight: .bold, design: .rounded))
-                    PrivacyText(value: "\(holdings.count) stocks · Total value").font(.caption).foregroundStyle(.secondary)
+                    PrivacyText(value: holdings.count == 1 ? "1 \(itemNoun) · Total value" : "\(holdings.count) \(itemNoun == "stock" ? "stocks" : "crypto assets") · Total value").font(.caption).foregroundStyle(.secondary)
                     HStack {
                         PrivacyText(value: totalProfit.formatted(.currency(code: "GBP")))
                         PrivacyText(value: String(format: "%+.2f%%", returnPercentage))
@@ -1209,7 +1284,7 @@ private struct BrokerageFolderView: View {
                     Text("Overall profit / loss").font(.caption).foregroundStyle(.secondary)
                 }.padding(.vertical, 6)
             }
-            Section("Stocks") {
+            Section(itemNoun == "stock" ? "Stocks" : "Crypto assets") {
                 ForEach(sortedHoldings) { holding in
                     NavigationLink { HoldingDetailView(holding: holding) } label: { HoldingRow(holding: holding) }
                 }
@@ -2215,7 +2290,7 @@ private struct PropertyTabView: View {
     }
     private let categories = ["Property", "Vehicle", "Jewellery", "Other"]
     private var totalValue: Double { properties.reduce(0) { $0 + $1.currentValue } }
-    private var totalDebt: Double { properties.filter { $0.category == "Property" }.reduce(0) { $0 + $1.mortgageBalance } }
+    private var totalDebt: Double { properties.filter { ["Property", "Vehicle"].contains($0.category) }.reduce(0) { $0 + $1.mortgageBalance } }
     private var totalEquity: Double { properties.reduce(0) { $0 + $1.equity } }
     private var populatedCategories: [String] {
         categories.filter { category in properties.contains { $0.category == category } }
@@ -2238,9 +2313,9 @@ private struct PropertyTabView: View {
                         PrivacyText(value: totalEquity.formatted(.currency(code: "GBP"))).font(.system(size: 30, weight: .bold, design: .rounded))
                         Text("Net property and valuables value").font(.caption).foregroundStyle(.secondary)
                         HStack {
-                            PrivacyText(value: "Property value: \(totalValue.formatted(.currency(code: "GBP")))")
+                            PrivacyText(value: "Asset value: \(totalValue.formatted(.currency(code: "GBP")))")
                             Spacer()
-                            PrivacyText(value: "Debt: \(totalDebt.formatted(.currency(code: "GBP")))")
+                            PrivacyText(value: "Property & vehicle debt: \(totalDebt.formatted(.currency(code: "GBP")))")
                         }.font(.caption).foregroundStyle(.secondary)
                     }.padding(.vertical, 6)
                 }
@@ -2280,6 +2355,15 @@ private struct PropertyFolderRow: View {
     let category: String
     let properties: [PropertyAsset]
     private var total: Double { properties.reduce(0) { $0 + $1.equity } }
+    private var folderCountLabel: String {
+        let count = properties.count
+        switch category {
+        case "Property": return count == 1 ? "1 property" : "\(count) properties"
+        case "Vehicle": return count == 1 ? "1 vehicle" : "\(count) vehicles"
+        case "Jewellery": return count == 1 ? "1 jewellery item" : "\(count) jewellery items"
+        default: return count == 1 ? "1 other item" : "\(count) other items"
+        }
+    }
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: PortfolioFolderIcon.symbol(for: category))
@@ -2287,7 +2371,7 @@ private struct PropertyFolderRow: View {
                 .frame(width: 42, height: 42)
             VStack(alignment: .leading, spacing: 4) {
                 Text(category).font(.subheadline.weight(.semibold))
-                Text("\(properties.count) \(properties.count == 1 ? "item" : "items")")
+                Text(folderCountLabel)
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -2325,8 +2409,8 @@ private struct PropertyCategoryFolderView: View {
                             Spacer()
                             PrivacyText(value: property.equity.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
                         }
-                        PrivacyText(value: property.category == "Property"
-                            ? "Property · Value \(property.currentValue.formatted(.currency(code: "GBP"))) · Debt \(property.mortgageBalance.formatted(.currency(code: "GBP")))"
+                        PrivacyText(value: ["Property", "Vehicle"].contains(property.category)
+                            ? "\(property.category) · Value \(property.currentValue.formatted(.currency(code: "GBP"))) · Debt \(property.mortgageBalance.formatted(.currency(code: "GBP")))"
                             : "\(property.category) · Asset value")
                             .font(.caption).foregroundStyle(.secondary)
                     }.padding(.vertical, 4)
@@ -2341,25 +2425,68 @@ private struct PropertyDetailView: View {
     @Environment(\.portfolioNumbersHidden) private var numbersHidden
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Query private var allPayments: [AssetPayment]
     @State private var showingEdit = false
+    @State private var showingAddPayment = false
     let property: PropertyAsset
     var body: some View {
         List {
             Section("Valuation") {
                 LabeledContent("Category", value: property.category)
                 LabeledContent("Current value") { PrivacyText(value: property.currentValue.formatted(.currency(code: "GBP"))) }
-                if property.category == "Property" {
-                    LabeledContent("Outstanding mortgage") { PrivacyText(value: property.mortgageBalance.formatted(.currency(code: "GBP"))) }
+                if ["Property", "Vehicle"].contains(property.category) {
+                    LabeledContent(property.category == "Property" ? "Outstanding mortgage" : "Outstanding vehicle finance") {
+                        PrivacyText(value: property.mortgageBalance.formatted(.currency(code: "GBP")))
+                    }
                     LabeledContent("Net equity") { PrivacyText(value: property.equity.formatted(.currency(code: "GBP"))) }
+                }
+            }
+            if ["Property", "Vehicle"].contains(property.category) {
+                Section(property.category == "Property" ? "Mortgage payment history" : "Vehicle payment history") {
+                    if !numbersHidden {
+                        Button { showingAddPayment = true } label: {
+                            Label(property.category == "Property" ? "Add mortgage payment" : "Add vehicle payment", systemImage: "plus")
+                        }
+                    }
+                    if assetPayments.isEmpty {
+                        Text("No payments recorded yet.").font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(assetPayments) { payment in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(payment.date.formatted(date: .abbreviated, time: .omitted))
+                                    Text(payment.paymentType).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                PrivacyText(value: payment.amount.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.medium))
+                            }
+                        }
+                        .onDelete(perform: deletePayments)
+                    }
                 }
             }
             Section {
                 if !numbersHidden { Button("Edit property") { showingEdit = true } }
-                Button("Delete property", role: .destructive) { modelContext.delete(property); dismiss() }
+                Button("Delete property", role: .destructive) {
+                    for payment in assetPayments { modelContext.delete(payment) }
+                    modelContext.delete(property)
+                    dismiss()
+                }
             }
         }
         .navigationTitle(property.name)
         .sheet(isPresented: $showingEdit) { PropertyFormView(property: property) }
+        .sheet(isPresented: $showingAddPayment) { AssetPaymentFormView(property: property) }
+    }
+
+    private var assetPayments: [AssetPayment] {
+        allPayments.filter { $0.assetID == property.assetID }.sorted { $0.date > $1.date }
+    }
+
+    private func deletePayments(at offsets: IndexSet) {
+        for index in offsets where assetPayments.indices.contains(index) {
+            modelContext.delete(assetPayments[index])
+        }
     }
 }
 
@@ -2388,27 +2515,30 @@ private struct PropertyFormView: View {
                         ForEach(categories, id: \.self) { Text($0).tag($0) }
                     }
                     TextField("Current value (£)", text: $value).keyboardType(.decimalPad)
-                    if category == "Property" {
-                        TextField("Outstanding mortgage / debt (£)", text: $mortgage).keyboardType(.decimalPad)
+                    if ["Property", "Vehicle"].contains(category) {
+                        TextField(category == "Property" ? "Outstanding mortgage (£)" : "Outstanding vehicle finance / debt (£)", text: $mortgage)
+                            .keyboardType(.decimalPad)
                     }
                 }
                 Section("Portfolio contribution") {
-                    let contribution = (Double(value) ?? 0) - (category == "Property" ? (Double(mortgage) ?? 0) : 0)
-                    LabeledContent(category == "Property" ? "Net equity" : "Asset value",
+                    let contribution = (Double(value) ?? 0) - (["Property", "Vehicle"].contains(category) ? (Double(mortgage) ?? 0) : 0)
+                    LabeledContent(["Property", "Vehicle"].contains(category) ? "Net equity" : "Asset value",
                                    value: contribution.formatted(.currency(code: "GBP")))
                     Text(category == "Property"
-                         ? "Only net property equity is included in the overall portfolio value."
-                         : "Vehicles, jewellery and other valuables contribute their full current value.")
+                         ? "Only net property equity is included in the overall portfolio value. Mortgage payments are recorded separately and do not automatically change the debt balance."
+                         : (category == "Vehicle"
+                            ? "Vehicle finance is deducted from the vehicle value. Recorded payments do not automatically change the outstanding finance balance."
+                            : "Jewellery and other valuables contribute their full current value."))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle(property == nil ? "Add property" : "Edit property")
+            .navigationTitle(property == nil ? "Add \(category.lowercased())" : "Edit \(category.lowercased())")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty ||
-                                  (Double(value) ?? -1) < 0 || (category == "Property" && (Double(mortgage) ?? -1) < 0))
+                                  (Double(value) ?? -1) < 0 || (["Property", "Vehicle"].contains(category) && (Double(mortgage) ?? -1) < 0))
                 }
             }
         }
@@ -2419,14 +2549,50 @@ private struct PropertyFormView: View {
             property.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
             property.category = category
             property.currentValue = marketValue
-            property.mortgageBalance = category == "Property" ? debt : 0
+            property.mortgageBalance = ["Property", "Vehicle"].contains(category) ? debt : 0
             property.updatedAt = .now
         } else {
             modelContext.insert(PropertyAsset(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
                                               currentValue: marketValue,
-                                              mortgageBalance: category == "Property" ? debt : 0,
+                                              mortgageBalance: ["Property", "Vehicle"].contains(category) ? debt : 0,
                                               category: category))
         }
+        dismiss()
+    }
+}
+
+private struct AssetPaymentFormView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    let property: PropertyAsset
+    @State private var date = Date.now
+    @State private var amount = ""
+
+    private var paymentType: String { property.category == "Property" ? "Mortgage payment" : "Vehicle payment" }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(paymentType) {
+                    DatePicker("Payment date", selection: $date, displayedComponents: .date)
+                    TextField("Payment amount (£)", text: $amount).keyboardType(.decimalPad)
+                }
+                Text("This records the payment in the history. Update the outstanding balance separately in Edit Asset so interest and principal are accounted for correctly.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            .navigationTitle("Add payment")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save).disabled((Double(amount) ?? 0) <= 0)
+                }
+            }
+        }
+    }
+
+    private func save() {
+        guard let value = Double(amount), value > 0 else { return }
+        modelContext.insert(AssetPayment(assetID: property.assetID, paymentType: paymentType, date: date, amount: value))
         dismiss()
     }
 }
