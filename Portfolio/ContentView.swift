@@ -1007,7 +1007,7 @@ private struct HoldingSectionView: View {
     @State private var showingAdd = false
     @State private var showingImport = false
     @State private var sort: HoldingSort = .manual
-    @AppStorage("portfolioFolderOrder_\\(accountType)") private var folderOrderStorage = ""
+    @State private var folderOrderStorage = ""
     @Query private var allDividends: [DividendPayment]
     private var sectionDividends: [DividendPayment] {
         allDividends.filter { $0.accountType == accountType }
@@ -1036,7 +1036,7 @@ private struct HoldingSectionView: View {
         case .manual:
             let stored = folderOrderStorage.split(separator: "|").map(String.init)
             let keys = stored.filter { key in groups.contains(where: { $0.key == key }) }
-                + groups.map(\\.key).filter { !stored.contains($0) }.sorted()
+                + groups.map(\.key).filter { !stored.contains($0) }.sorted()
             return keys.compactMap { key in groups.first(where: { $0.key == key }) }
         case .name:
             return groups.sorted { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending }
@@ -1103,7 +1103,7 @@ private struct HoldingSectionView: View {
                         }
                         .onDrag { reorderProvider(for: group.key) }
                         .onDrop(of: [UTType.text], delegate: StringReorderDropDelegate(
-                            item: group.key, items: sortedGroupedHoldings.map(\\.key),
+                            item: group.key, items: sortedGroupedHoldings.map(\.key),
                             onMove: { folderOrderStorage = $0.joined(separator: "|") }))
                     }
                 }
@@ -1141,6 +1141,12 @@ private struct HoldingSectionView: View {
                 AddHoldingView(defaultAccount: account == "Crypto" ? "Stocks GIA" : account, cryptoOnly: account == "Crypto")
             }
             .sheet(isPresented: $showingImport) { Trading212ImportView(accountType: accountType) }
+            .onAppear {
+                folderOrderStorage = UserDefaults.standard.string(forKey: "portfolioFolderOrder_\\(accountType)") ?? ""
+            }
+            .onChange(of: folderOrderStorage) { _, value in
+                UserDefaults.standard.set(value, forKey: "portfolioFolderOrder_\\(accountType)")
+            }
         }
     }
 }
@@ -1566,7 +1572,7 @@ private struct CashTabView: View {
         let folders = groupedAccounts
         let stored = cashFolderOrderStorage.split(separator: "|").map(String.init)
         let titles = stored.filter { key in folders.contains(where: { $0.title == key }) }
-            + folders.map(\\.title).filter { !stored.contains($0) }
+            + folders.map(\.title).filter { !stored.contains($0) }
         return titles.compactMap { title in folders.first(where: { $0.title == title }) }
     }
     var body: some View {
@@ -1628,7 +1634,7 @@ private struct CashTabView: View {
                         Label(folder.title, systemImage: "folder")
                             .onDrag { reorderProvider(for: folder.title) }
                             .onDrop(of: [UTType.text], delegate: StringReorderDropDelegate(
-                                item: folder.title, items: orderedGroupedAccounts.map(\\.title),
+                                item: folder.title, items: orderedGroupedAccounts.map(\.title),
                                 onMove: { cashFolderOrderStorage = $0.joined(separator: "|") }))
                     }
                 }
