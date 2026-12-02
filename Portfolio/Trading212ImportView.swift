@@ -473,11 +473,18 @@ struct Trading212ImportView: View {
 
     @MainActor
     private func syncAPIDividends(_ rows: [[String: Any]]) -> Int {
-        let existing = (try? modelContext.fetch(FetchDescriptor<DividendPayment>())) ?? []
-        var updated = 0
+        // Trading 212's dividend endpoint supplies ticker, instrument.name, amount,
+        // paidOn and reference. makeAPIEvent maps those fields into the common event.
+        var existing = (try? modelContext.fetch(FetchDescriptor<DividendPayment>())) ?? []
+        var seenIDs = Set<String>()
+        var synced = 0
         for row in rows {
             guard let event = makeAPIEvent(row, forcedType: "Dividend"),
-                  !event.symbol.isEmpty, event.cashAmount > 0 else { continue }
+                  !event.symbol.isEmpty, event.cashAmount > 0,
+                  seenIDs.insert(event.id).inserted else { continue }
+
+            // Include newly inserted rows in the lookup so duplicate records within
+            // the same paginated API response cannot create duplicate payments.
             let match = existing.first {
                 $0.externalID == event.id &&
                 $0.importSource == apiSource &&
@@ -490,7 +497,7 @@ struct Trading212ImportView: View {
                 match.amount = event.cashAmount
                 match.notes = event.notes
             } else {
-                modelContext.insert(DividendPayment(
+                let payment = DividendPayment(
                     holdingSymbol: event.symbol,
                     holdingName: event.name.isEmpty ? event.symbol : event.name,
                     accountType: accountType,
@@ -499,12 +506,14 @@ struct Trading212ImportView: View {
                     notes: event.notes,
                     externalID: event.id,
                     importSource: apiSource
-                ))
+                )
+                modelContext.insert(payment)
+                existing.append(payment)
             }
-            updated += 1
+            synced += 1
         }
         try? modelContext.save()
-        return updated
+        return synced
     }
 
     @MainActor
