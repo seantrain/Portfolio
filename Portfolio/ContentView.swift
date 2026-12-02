@@ -1804,8 +1804,8 @@ private struct PropertyTabView: View {
                                     Spacer()
                                     PrivacyText(value: property.equity.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
                                 }
-                                Text(property.category == "Property"
-                                    ? "Property · Value \(property.currentValue, format: .currency(code: "GBP")) · Debt \(property.mortgageBalance, format: .currency(code: "GBP"))"
+                                PrivacyText(value: property.category == "Property"
+                                    ? "Property · Value \(property.currentValue.formatted(.currency(code: "GBP"))) · Debt \(property.mortgageBalance.formatted(.currency(code: "GBP")))"
                                     : "\(property.category) · Asset value")
                                     .font(.caption).foregroundStyle(.secondary)
                             }.padding(.vertical, 4)
