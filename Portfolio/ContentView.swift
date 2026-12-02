@@ -4,6 +4,7 @@ import Charts
 import WidgetKit
 import LocalAuthentication
 import UserNotifications
+import UniformTypeIdentifiers
 
 
 
@@ -27,6 +28,37 @@ private struct PrivacyText: View {
             character.unicodeScalars.allSatisfy { CharacterSet.decimalDigits.contains($0) } ? "*" : String(character)
         }.joined()) : value)
     }
+}
+
+private struct StringReorderDropDelegate: DropDelegate {
+    let item: String
+    let items: [String]
+    let onMove: ([String]) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let from = items.firstIndex(of: draggedItem(info)),
+              let to = items.firstIndex(of: item), from != to else { return }
+        var updated = items
+        updated.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+        onMove(updated)
+    }
+
+    private func draggedItem(_ info: DropInfo) -> String {
+        // The current drag source is tracked by the ordering view's active item.
+        Self.activeDraggedItem ?? ""
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        Self.activeDraggedItem = nil
+        return true
+    }
+
+    static var activeDraggedItem: String?
+}
+
+private func reorderProvider(for item: String) -> NSItemProvider {
+    StringReorderDropDelegate.activeDraggedItem = item
+    return NSItemProvider(object: item as NSString)
 }
 
 private enum PortfolioNotificationScheduler {
@@ -101,6 +133,7 @@ private enum PortfolioTab: String, CaseIterable, Identifiable {
     }
 }
 private enum HoldingSort: String, CaseIterable, Identifiable {
+    case manual = "Custom order"
     case name = "Name"
     case value = "Total value"
     case percentageGain = "Percentage gain"
@@ -108,7 +141,7 @@ private enum HoldingSort: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 private enum CashSort: String, CaseIterable, Identifiable {
-    case name = "Name", value = "Total value", interestRate = "Interest rate"
+    case manual = "Custom order", name = "Name", value = "Total value", interestRate = "Interest rate"
     var id: String { rawValue }
 }
 private enum PropertySort: String, CaseIterable, Identifiable {
@@ -592,6 +625,13 @@ private struct OverviewTabView: View {
     let refreshAction: () async -> Void
     let onShowPension: () -> Void
     @State private var showingSettings = false
+    @AppStorage("portfolioOverviewSectionOrder") private var overviewSectionOrder = "netWorth|liquidAssets|breakdown|history"
+    private var orderedOverviewSections: [String] {
+        let defaults = ["netWorth", "liquidAssets", "breakdown", "history"]
+        let stored = overviewSectionOrder.split(separator: "|").map(String.init)
+        return stored.filter { defaults.contains($0) } + defaults.filter { !stored.contains($0) }
+    }
+    private func saveOverviewOrder(_ items: [String]) { overviewSectionOrder = items.joined(separator: "|") }
     private var stocks: Double { holdings.filter { $0.assetType != "Crypto" && $0.accountType != "Stocks ISA" }.reduce(0) { $0 + $1.marketValue } }
     private var isa: Double { holdings.filter { $0.accountType == "Stocks ISA" && $0.assetType != "Crypto" }.reduce(0) { $0 + $1.marketValue } }
     private var crypto: Double { holdings.filter { $0.assetType == "Crypto" }.reduce(0) { $0 + $1.marketValue } }
@@ -619,44 +659,12 @@ private struct OverviewTabView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 6) {
-                            Text("TOTAL NET WORTH").font(.caption.weight(.bold)).tracking(1.1).foregroundStyle(.secondary)
-                            if isNumbersHidden {
-                                Image(systemName: "eye.slash.fill")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .accessibilityLabel("Privacy mode enabled")
-                            }
-                        }
-                        Button {
-                            if isNumbersHidden { onUnlockNumbers() } else { isNumbersHidden = true }
-                        } label: {
-                            PrivacyText(value: totalValue.formatted(.currency(code: "GBP")))
-                                .font(.system(size: 38, weight: .bold, design: .rounded)).minimumScaleFactor(0.65).lineLimit(1)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Total net worth. Tap to hide portfolio values.")
-                        Text("Combined value across all seven portfolio areas").font(.caption).foregroundStyle(.secondary)
+                    ForEach(orderedOverviewSections, id: \.self) { section in
+                        overviewSection(section)
+                            .onDrag { reorderProvider(for: section) }
+                            .onDrop(of: [UTType.text], delegate: StringReorderDropDelegate(
+                                item: section, items: orderedOverviewSections, onMove: saveOverviewOrder))
                     }
-                    .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("LIQUID ASSETS").font(.caption.weight(.bold)).tracking(1.1).foregroundStyle(.secondary)
-                        PrivacyText(value: (stocks + isa + cash + crypto).formatted(.currency(code: "GBP")))
-                            .font(.system(size: 30, weight: .bold, design: .rounded)).minimumScaleFactor(0.65).lineLimit(1)
-                        Text("Stocks · GIA, Stocks ISA, cash and crypto").font(.caption).foregroundStyle(.secondary)
-                    }
-                    .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("Portfolio breakdown").font(.title3.bold())
-                        ForEach(sortedBreakdown, id: \.title) { item in
-                            breakdownRow(item.title, value: item.value, total: totalValue, icon: item.icon)
-                        }
-                    }
-                    .padding(17).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
-                    PortfolioHistoryChart(title: "Overall portfolio history", points: historyPoints)
                 }
                 .padding(18)
             }
@@ -682,6 +690,52 @@ private struct OverviewTabView: View {
             .sheet(isPresented: $showingSettings) { SettingsView() }
         }
     }
+    @ViewBuilder
+    private func overviewSection(_ section: String) -> some View {
+        switch section {
+        case "netWorth":
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text("TOTAL NET WORTH").font(.caption.weight(.bold)).tracking(1.1).foregroundStyle(.secondary)
+                    if isNumbersHidden {
+                        Image(systemName: "eye.slash.fill").font(.caption2).foregroundStyle(.secondary)
+                            .accessibilityLabel("Privacy mode enabled")
+                    }
+                }
+                Button {
+                    if isNumbersHidden { onUnlockNumbers() } else { isNumbersHidden = true }
+                } label: {
+                    PrivacyText(value: totalValue.formatted(.currency(code: "GBP")))
+                        .font(.system(size: 38, weight: .bold, design: .rounded)).minimumScaleFactor(0.65).lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Total net worth. Tap to hide portfolio values.")
+                Text("Combined value across all seven portfolio areas").font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+        case "liquidAssets":
+            VStack(alignment: .leading, spacing: 8) {
+                Text("LIQUID ASSETS").font(.caption.weight(.bold)).tracking(1.1).foregroundStyle(.secondary)
+                PrivacyText(value: (stocks + isa + cash + crypto).formatted(.currency(code: "GBP")))
+                    .font(.system(size: 30, weight: .bold, design: .rounded)).minimumScaleFactor(0.65).lineLimit(1)
+                Text("Stocks · GIA, Stocks ISA, cash and crypto").font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+        case "breakdown":
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Portfolio breakdown").font(.title3.bold())
+                ForEach(sortedBreakdown, id: \.title) { item in
+                    breakdownRow(item.title, value: item.value, total: totalValue, icon: item.icon)
+                }
+            }
+            .padding(17).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
+        default:
+            PortfolioHistoryChart(title: "Overall portfolio history", points: historyPoints)
+        }
+    }
+
     private func breakdownRow(_ title: String, value: Double, total: Double, icon: String) -> some View {
         VStack(spacing: 7) {
             HStack {
@@ -952,7 +1006,8 @@ private struct HoldingSectionView: View {
     let onShowPension: () -> Void
     @State private var showingAdd = false
     @State private var showingImport = false
-    @State private var sort: HoldingSort = .value
+    @State private var sort: HoldingSort = .manual
+    @AppStorage("portfolioFolderOrder_\\(accountType)") private var folderOrderStorage = ""
     @Query private var allDividends: [DividendPayment]
     private var sectionDividends: [DividendPayment] {
         allDividends.filter { $0.accountType == accountType }
@@ -978,6 +1033,11 @@ private struct HoldingSectionView: View {
         let groups = groupedHoldings
         guard groups.count > 1 else { return groups }
         switch sort {
+        case .manual:
+            let stored = folderOrderStorage.split(separator: "|").map(String.init)
+            let keys = stored.filter { key in groups.contains(where: { $0.key == key }) }
+                + groups.map(\\.key).filter { !stored.contains($0) }.sorted()
+            return keys.compactMap { key in groups.first(where: { $0.key == key }) }
         case .name:
             return groups.sorted { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending }
         case .value:
@@ -1041,6 +1101,10 @@ private struct HoldingSectionView: View {
                         } label: {
                             BrokerageFolderRow(name: group.key, holdings: group.value)
                         }
+                        .onDrag { reorderProvider(for: group.key) }
+                        .onDrop(of: [UTType.text], delegate: StringReorderDropDelegate(
+                            item: group.key, items: sortedGroupedHoldings.map(\\.key),
+                            onMove: { folderOrderStorage = $0.joined(separator: "|") }))
                     }
                 }
                 if filtered.isEmpty {
@@ -1401,7 +1465,8 @@ private struct CashTabView: View {
     let snapshots: [PortfolioSnapshot]
     let onShowPension: () -> Void
     @State private var showingAdd = false
-    @State private var sort: CashSort = .value
+    @State private var sort: CashSort = .manual
+    @AppStorage("portfolioCashFolderOrder") private var cashFolderOrderStorage = ""
     private var total: Double { accounts.reduce(0) { $0 + $1.netBalance } }
     private var taxYearEnd: Date {
         let calendar = Calendar.current
@@ -1473,6 +1538,7 @@ private struct CashTabView: View {
     }
     private func sortedAccounts(_ values: [CashAccount]) -> [CashAccount] {
         switch sort {
+        case .manual: return values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         case .name: return values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         case .value: return values.sorted { $0.netBalance > $1.netBalance }
         case .interestRate:
@@ -1495,6 +1561,13 @@ private struct CashTabView: View {
         let knownTypes = Set(folders.flatMap(\.1))
         let other = sortedAccounts(accounts.filter { !knownTypes.contains($0.accountType) })
         return grouped + (other.isEmpty ? [] : [("Other accounts", other)])
+    }
+    private var orderedGroupedAccounts: [(title: String, accounts: [CashAccount])] {
+        let folders = groupedAccounts
+        let stored = cashFolderOrderStorage.split(separator: "|").map(String.init)
+        let titles = stored.filter { key in folders.contains(where: { $0.title == key }) }
+            + folders.map(\\.title).filter { !stored.contains($0) }
+        return titles.compactMap { title in folders.first(where: { $0.title == title }) }
     }
     var body: some View {
         NavigationStack {
@@ -1525,7 +1598,7 @@ private struct CashTabView: View {
                         ForEach(CashSort.allCases) { option in Text(option.rawValue).tag(option) }
                     }
                 }
-                ForEach(groupedAccounts, id: \.title) { folder in
+                ForEach(orderedGroupedAccounts, id: \.title) { folder in
                     Section {
                         ForEach(folder.accounts) { account in
                             NavigationLink { CashAccountDetailView(account: account) } label: {
@@ -1553,6 +1626,10 @@ private struct CashTabView: View {
                         }
                     } header: {
                         Label(folder.title, systemImage: "folder")
+                            .onDrag { reorderProvider(for: folder.title) }
+                            .onDrop(of: [UTType.text], delegate: StringReorderDropDelegate(
+                                item: folder.title, items: orderedGroupedAccounts.map(\\.title),
+                                onMove: { cashFolderOrderStorage = $0.joined(separator: "|") }))
                     }
                 }
                 if accounts.isEmpty {
