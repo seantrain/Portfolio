@@ -32,8 +32,51 @@ private struct PortfolioOverviewProvider: TimelineProvider {
 }
 
 private struct PortfolioOverviewWidgetView: View {
+    @Environment(\.widgetFamily) private var family
     let entry: PortfolioOverviewEntry
     var body: some View {
+        if family == .systemSmall {
+            smallWidget
+        } else {
+            mediumWidget
+        }
+    }
+
+    private var smallWidget: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 5) {
+                Image(systemName: "chart.pie.fill").foregroundStyle(.tint)
+                Text("PORTFOLIO").font(.caption2.weight(.bold)).tracking(0.7).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if entry.isAppLockEnabled {
+                Text("Values hidden").font(.headline).lineLimit(2)
+            } else {
+                Text(entry.totalValue, format: .currency(code: "GBP").precision(.fractionLength(0)))
+                    .font(.system(size: 23, weight: .bold, design: .rounded))
+                    .minimumScaleFactor(0.6).lineLimit(1)
+            }
+            if entry.isAppLockEnabled {
+                Text("Open app to view").font(.caption2).foregroundStyle(.secondary)
+            } else if let change = entry.dailyChange, let percent = entry.dailyChangePercent {
+                HStack(spacing: 3) {
+                    Image(systemName: change >= 0 ? "arrow.up.right" : "arrow.down.right")
+                    Text("\(percent, format: .number.precision(.fractionLength(1)))%")
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(change >= 0 ? .green : .red)
+            } else {
+                Text("Daily change pending").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
+            if let updated = entry.lastUpdated {
+                Text("Updated \(updated, style: .time)").font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .padding()
+        .containerBackground(.background, for: .widget)
+    }
+
+    private var mediumWidget: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
                 Image(systemName: "chart.pie.fill").foregroundStyle(.tint)
@@ -87,6 +130,6 @@ struct PortfolioWidgetExtension: Widget {
         }
         .configurationDisplayName("Portfolio Overview")
         .description("Your total portfolio value and daily change in pounds and percent.")
-        .supportedFamilies([.systemMedium])
+        .supportedFamilies([.systemSmall, .systemMedium])
     }
 }

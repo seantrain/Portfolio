@@ -232,7 +232,12 @@ final class CashAccount {
 final class CashInterestPayment {
     var date: Date
     var amount: Double
-    init(date: Date = .now, amount: Double) { self.date = date; self.amount = amount }
+    var notes: String = ""
+    init(date: Date = .now, amount: Double, notes: String = "") {
+        self.date = date
+        self.amount = amount
+        self.notes = notes
+    }
 }
 
 @Model
@@ -908,7 +913,7 @@ private struct PortfolioBackup: Codable {
     struct PensionRecord: Codable {var name:String;var totalValue:Double;var updatedAt:Date;init(_ x:PensionBalance){name=x.name;totalValue=x.totalValue;updatedAt=x.updatedAt}}
     struct PrizeRecord: Codable {var accountName:String;var month:Date;var expectedPrize:Double;var actualPrize:Double;var reinvested:Bool?;var recordedAt:Date;init(_ x:PremiumBondPrize){accountName=x.accountName;month=x.month;expectedPrize=x.expectedPrize;actualPrize=x.actualPrize;reinvested=x.reinvested;recordedAt=x.recordedAt}}
     struct DividendRecord: Codable {var holdingSymbol:String;var holdingName:String;var accountType:String;var paymentDate:Date;var amount:Double;var notes:String;var externalID:String?;var importSource:String?;init(_ x:DividendPayment){holdingSymbol=x.holdingSymbol;holdingName=x.holdingName;accountType=x.accountType;paymentDate=x.paymentDate;amount=x.amount;notes=x.notes;externalID=x.externalID;importSource=x.importSource}}
-    struct InterestRecord: Codable {var date:Date;var amount:Double;init(_ x:CashInterestPayment){date=x.date;amount=x.amount}}
+    struct InterestRecord: Codable {var date:Date;var amount:Double;var notes:String?;init(_ x:CashInterestPayment){date=x.date;amount=x.amount;notes=x.notes}}
     var version:Int=1
     var holdings:[HoldingRecord];var transactions:[TransactionRecord];var snapshots:[SnapshotRecord];var cashAccounts:[CashRecord];var properties:[PropertyRecord];var assetPayments:[AssetPaymentRecord];var pensions:[PensionRecord];var prizes:[PrizeRecord];var dividends:[DividendRecord];var interestPayments:[InterestRecord]
     static func make(from c:ModelContext)throws->Data {
@@ -927,7 +932,7 @@ private struct PortfolioBackup: Codable {
         for r in p.pensions {let x=PensionBalance(name:r.name,totalValue:r.totalValue);x.updatedAt=r.updatedAt;c.insert(x)}
         for r in p.prizes {let x=PremiumBondPrize(accountName:r.accountName,month:r.month,expectedPrize:r.expectedPrize,actualPrize:r.actualPrize,reinvested:r.reinvested ?? false);x.recordedAt=r.recordedAt;c.insert(x)}
         for r in p.dividends {c.insert(DividendPayment(holdingSymbol:r.holdingSymbol,holdingName:r.holdingName,accountType:r.accountType,paymentDate:r.paymentDate,amount:r.amount,notes:r.notes,externalID:r.externalID,importSource:r.importSource))}
-        for r in p.interestPayments {c.insert(CashInterestPayment(date:r.date,amount:r.amount))}
+        for r in p.interestPayments {c.insert(CashInterestPayment(date:r.date,amount:r.amount,notes:r.notes ?? ""))}
         try c.save()
     }
 }
@@ -2422,13 +2427,27 @@ private struct CashInterestPaymentsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @State private var showingAdd = false
+    @State private var editingPayment: CashInterestPayment?
     @Query(sort: \CashInterestPayment.date, order: .reverse) private var payments: [CashInterestPayment]
     var body: some View {
         NavigationStack {
             List {
                 if payments.isEmpty { ContentUnavailableView("No interest payments", systemImage: "sterlingsign.circle", description: Text("Record interest as it is paid.")) }
                 ForEach(payments) { payment in
-                    HStack { Text(payment.date.formatted(date: .abbreviated, time: .omitted)); Spacer(); Text(payment.amount.formatted(.currency(code: "GBP"))).fontWeight(.semibold) }
+                    Button { editingPayment = payment } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(payment.date.formatted(date: .abbreviated, time: .omitted))
+                                Spacer()
+                                Text(payment.amount.formatted(.currency(code: "GBP"))).fontWeight(.semibold)
+                            }
+                            if !payment.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Text(payment.notes).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
                 .onDelete { offsets in for index in offsets where payments.indices.contains(index) { modelContext.delete(payments[index]) }; try? modelContext.save() }
             }
@@ -2438,6 +2457,7 @@ private struct CashInterestPaymentsView: View {
                 ToolbarItem(placement: .topBarTrailing) { Button { showingAdd = true } label: { Image(systemName: "plus") } }
             }
             .sheet(isPresented: $showingAdd) { CashInterestPaymentFormView() }
+            .sheet(item: $editingPayment) { CashInterestPaymentFormView(payment: $0) }
         }
     }
 }
@@ -2445,19 +2465,59 @@ private struct CashInterestPaymentsView: View {
 private struct CashInterestPaymentFormView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    @State private var date = Date.now
-    @State private var amount = ""
+    let payment: CashInterestPayment?
+    @State private var date: Date
+    @State private var amount: String
+    @State private var notes: String
     @State private var saveError: String?
+
+    init(payment: CashInterestPayment? = nil) {
+        self.payment = payment
+        _date = State(initialValue: payment?.date ?? .now)
+        _amount = State(initialValue: payment.map { String($0.amount) } ?? "")
+        _notes = State(initialValue: payment?.notes ?? "")
+    }
+
     var body: some View {
         NavigationStack {
-            Form { DatePicker("Payment date", selection: $date, displayedComponents: .date); TextField("Interest received (£)", text: $amount).keyboardType(.decimalPad) }
-            .navigationTitle("Record interest")
+            Form {
+                Section("Interest details") {
+                    DatePicker("Payment date", selection: $date, displayedComponents: .date)
+                    TextField("Interest received (£)", text: $amount).keyboardType(.decimalPad)
+                }
+                Section("Note (optional)") {
+                    TextField("Reason or details", text: $notes, axis: .vertical)
+                        .lineLimit(2...5)
+                }
+            }
+            .navigationTitle(payment == nil ? "Record interest" : "Edit interest")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { if let value = Double(amount), value > 0 { modelContext.insert(CashInterestPayment(date: date, amount: value)); do { try modelContext.save(); dismiss() } catch { saveError = error.localizedDescription } } }.disabled((Double(amount) ?? 0) <= 0) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save)
+                        .disabled((Double(amount) ?? 0) <= 0)
+                }
             }
         }
         .alert("Could not save interest payment", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) { Button("OK", role: .cancel) { saveError = nil } } message: { Text(saveError ?? "Please try again.") }
+    }
+
+    private func save() {
+        guard let value = Double(amount), value > 0 else { return }
+        let cleanNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let payment {
+            payment.date = date
+            payment.amount = value
+            payment.notes = cleanNotes
+        } else {
+            modelContext.insert(CashInterestPayment(date: date, amount: value, notes: cleanNotes))
+        }
+        do {
+            try modelContext.save()
+            dismiss()
+        } catch {
+            saveError = error.localizedDescription
+        }
     }
 }
 private struct PremiumBondPrizeFormView: View {
@@ -2897,7 +2957,7 @@ private struct PropertyDetailView: View {
                 Section(property.category == "Property" ? "Payment history" : "Vehicle payment history") {
                     if !numbersHidden {
                         Button { showingAddPayment = true } label: {
-                            Label(property.category == "Property" ? "Add mortgage payment" : "Add vehicle payment", systemImage: "plus")
+                            Label(property.category == "Property" ? "Add payment" : "Add vehicle payment", systemImage: "plus")
                         }
                     }
                     if assetPayments.isEmpty {
