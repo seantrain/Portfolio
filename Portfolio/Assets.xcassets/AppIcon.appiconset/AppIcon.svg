@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+  <linearGradient id="green" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a5ff39"/><stop offset=".52" stop-color="#00e84b"/><stop offset="1" stop-color="#008b69"/></linearGradient>
+  <linearGradient id="white" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#dfe4ef"/></linearGradient>
+</defs>
+<rect width="1024" height="1024" rx="220" fill="#000"/>
+<g fill="url(#green)" opacity=".9">
+ <rect x="670" y="790" width="62" height="150" rx="17"/>
+ <rect x="755" y="715" width="62" height="225" rx="17"/>
+ <rect x="840" y="635" width="62" height="305" rx="17"/>
+ <rect x="925" y="555" width="62" height="385" rx="17"/>
+</g>
+<path d="M230 165h435c194 0 305 99 305 256 0 161-116 261-307 261H488v-120h169c117 0 178-47 178-137 0-86-61-132-179-132H352v550H230z" fill="url(#white)"/>
+<path d="M465 285c-122 0-205 77-205 194v76h-53v105h53v28c0 85-42 137-130 171v131c177-52 263-155 263-304v-26h155V555H393v-72c0-53 29-84 79-84h184V285z" fill="url(#green)"/>
+</svg>
