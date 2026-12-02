@@ -1040,6 +1040,7 @@ private struct BrokerageFolderRow: View {
 private struct BrokerageFolderView: View {
     let name: String
     let holdings: [Holding]
+    @State private var showingAdd = false
     private var totalValue: Double { holdings.reduce(0) { $0 + $1.marketValue } }
     private var totalProfit: Double { holdings.reduce(0) { $0 + $1.profitLoss } }
     private var totalCost: Double { holdings.reduce(0) { $0 + $1.costBasis } }
@@ -1070,6 +1071,15 @@ private struct BrokerageFolderView: View {
         .listStyle(.insetGrouped)
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showingAdd = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Add holding to \(name)")
+            }
+        }
+        .sheet(isPresented: $showingAdd) {
+            AddHoldingView(defaultAccount: holdings.first?.accountType ?? "Stocks GIA", defaultPlatformName: name)
+        }
     }
 }
 
@@ -1201,14 +1211,14 @@ private struct AddHoldingView: View {
     @State private var currentPrice: String
     @State private var totalValue: String
 
-    init(holding: Holding? = nil, defaultAccount: String = "Stocks GIA", cryptoOnly: Bool = false) {
+    init(holding: Holding? = nil, defaultAccount: String = "Stocks GIA", cryptoOnly: Bool = false, defaultPlatformName: String = "") {
         self.holding = holding
         self.cryptoOnly = cryptoOnly
         _name = State(initialValue: holding?.name ?? "")
         _symbol = State(initialValue: holding?.symbol ?? "")
         _category = State(initialValue: holding?.assetType ?? (cryptoOnly ? "Crypto" : "Stocks"))
         _account = State(initialValue: holding?.accountType ?? defaultAccount)
-        _platformName = State(initialValue: holding?.platformName ?? "")
+        _platformName = State(initialValue: holding?.platformName ?? defaultPlatformName)
         _units = State(initialValue: holding?.manualValue != nil ? "" : (holding.map { String($0.units) } ?? ""))
         _averagePrice = State(initialValue: holding.map { String($0.averageBuyPrice) } ?? "")
         _currentPrice = State(initialValue: holding.map { String($0.currentPrice) } ?? "")
