@@ -1683,8 +1683,6 @@ private struct TransactionFormView: View {
                     Text("Add context for why you made this transaction, such as regular DCA, reducing risk, or exiting a position.")
                 }
                 if isTrade {
-                }
-                if isTrade {
                     let total = (Double(units) ?? 0) * (Double(unitPrice) ?? 0)
                     LabeledContent("Trade value", value: total.formatted(.currency(code: "GBP")))
                 }
