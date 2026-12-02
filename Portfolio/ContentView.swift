@@ -1605,8 +1605,13 @@ private struct TransactionHistoryRow: View {
                 }
                 Text(transaction.date.formatted(date: .abbreviated, time: .omitted))
                     .font(.caption).foregroundStyle(.secondary)
-                if !transaction.notes.isEmpty {
-                    Text(transaction.notes).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+                if !transaction.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(transaction.notes)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(3)
+                        .accessibilityLabel("Transaction note: \(transaction.notes)")
                 }
             }
             Spacer(minLength: 8)
@@ -1670,7 +1675,14 @@ private struct TransactionFormView: View {
                         TextField("Amount (£)", text: $cashAmount).keyboardType(.decimalPad)
                     }
                     TextField("Fee (£)", text: $fee).keyboardType(.decimalPad)
-                    TextField("Notes (optional)", text: $notes, axis: .vertical).lineLimit(2...4)
+                }
+                Section {
+                    TextField("Reason for transaction (optional)", text: $notes, axis: .vertical)
+                        .lineLimit(3...6)
+                } footer: {
+                    Text("Add context for why you made this transaction, such as regular DCA, reducing risk, or exiting a position.")
+                }
+                if isTrade {
                 }
                 if isTrade {
                     let total = (Double(units) ?? 0) * (Double(unitPrice) ?? 0)

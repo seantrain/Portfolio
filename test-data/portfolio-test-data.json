@@ -242,6 +242,102 @@
       "cashAmount": 215,
       "realisedProfitLoss": 0,
       "notes": "Quarterly dividend"
+    },
+    {
+      "holdingSymbol": "NVDA",
+      "holdingName": "NVIDIA",
+      "type": "Buy",
+      "date": "2026-04-12T12:00:00.000Z",
+      "units": 75,
+      "unitPrice": 151,
+      "fee": 1,
+      "cashAmount": 0,
+      "realisedProfitLoss": 0,
+      "notes": "Regular DCA — adding to the position over time."
+    },
+    {
+      "holdingSymbol": "NVDA",
+      "holdingName": "NVIDIA",
+      "type": "Sell",
+      "date": "2026-07-21T12:00:00.000Z",
+      "units": 40,
+      "unitPrice": 169,
+      "fee": 1,
+      "cashAmount": 0,
+      "realisedProfitLoss": 3079,
+      "notes": "Reduced exposure after the position grew significantly; managing concentration risk."
+    },
+    {
+      "holdingSymbol": "AMZN",
+      "holdingName": "Amazon",
+      "type": "Buy",
+      "date": "2026-05-08T12:00:00.000Z",
+      "units": 60,
+      "unitPrice": 143,
+      "fee": 1,
+      "cashAmount": 0,
+      "realisedProfitLoss": 0,
+      "notes": "Regular DCA — monthly contribution."
+    },
+    {
+      "holdingSymbol": "AVGO",
+      "holdingName": "Broadcom",
+      "type": "Sell",
+      "date": "2026-10-16T12:00:00.000Z",
+      "units": 25,
+      "unitPrice": 945,
+      "fee": 1,
+      "cashAmount": 0,
+      "realisedProfitLoss": 5624,
+      "notes": "Trimmed position to lock in gains and reduce single-stock risk."
+    },
+    {
+      "holdingSymbol": "ETH",
+      "holdingName": "Ethereum",
+      "type": "Buy",
+      "date": "2026-10-03T12:00:00.000Z",
+      "units": 2,
+      "unitPrice": 2780,
+      "fee": 5,
+      "cashAmount": 0,
+      "realisedProfitLoss": 0,
+      "notes": "Small recurring purchase as part of the planned DCA allocation."
+    },
+    {
+      "holdingSymbol": "BTC",
+      "holdingName": "Bitcoin",
+      "type": "Sell",
+      "date": "2026-11-05T12:00:00.000Z",
+      "units": 0.25,
+      "unitPrice": 71000,
+      "fee": 8,
+      "cashAmount": 0,
+      "realisedProfitLoss": 4742,
+      "notes": "Partially exited the position to take profits and rebalance crypto exposure."
+    },
+    {
+      "holdingSymbol": "SOL",
+      "holdingName": "Solana",
+      "type": "Buy",
+      "date": "2026-11-19T12:00:00.000Z",
+      "units": 30,
+      "unitPrice": 136,
+      "fee": 2,
+      "cashAmount": 0,
+      "realisedProfitLoss": 0,
+      "notes": "Added on scheduled DCA date; maintaining target allocation."
+    },
+    {
+      "holdingSymbol": "AAPL",
+      "holdingName": "Apple",
+      "type": "Sell",
+      "date": "2026-11-26T12:00:00.000Z",
+      "units": 35,
+      "unitPrice": 161,
+      "fee": 1,
+      "cashAmount": 0,
+      "realisedProfitLoss": 909,
+      "notes": "Exiting a small part of the position to fund a different investment."
     }
   ],
   "snapshots": [
