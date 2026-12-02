@@ -340,6 +340,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var isRefreshing = false
     @State private var selectedTab: PortfolioTab = .overview
+    @State private var overflowReturnTab: PortfolioTab?
     @State private var isLocked = UserDefaults.standard.bool(forKey: "portfolioAppLockEnabled")
     @State private var isAuthenticating = false
     @State private var isNumbersHidden = false
@@ -357,6 +358,15 @@ struct ContentView: View {
     }
 
     private var hiddenTabs: [PortfolioTab] { PortfolioTab.allCases.filter { !orderedTabs.contains($0) && $0 != .overview } }
+
+    private func selectTab(_ tab: PortfolioTab) {
+        if hiddenTabs.contains(tab) {
+            overflowReturnTab = selectedTab
+        } else {
+            overflowReturnTab = nil
+        }
+        selectedTab = tab
+    }
     private var investmentValue: Double { holdings.reduce(0) { $0 + $1.marketValue } }
     private var cashValue: Double { cashAccounts.reduce(0) { $0 + $1.netBalance } }
     private var propertyEquity: Double { properties.reduce(0) { $0 + $1.equity } }
@@ -458,12 +468,12 @@ struct ContentView: View {
             OverviewTabView(holdings: holdings, cashAccounts: cashAccounts, properties: properties,
                             snapshots: snapshots, totalValue: totalValue, pensionValue: pensionValue, isRefreshing: isRefreshing,
                             isNumbersHidden: $isNumbersHidden, onUnlockNumbers: authenticateNumbers,
-                            refreshAction: { await refreshPrices(force: true) }, hiddenTabs: hiddenTabs, onSelectTab: { selectedTab = $0 })
+                            refreshAction: { await refreshPrices(force: true) }, hiddenTabs: hiddenTabs, onSelectTab: selectTab)
         case .stocks:
             HoldingSectionView(title: tab.rawValue, account: "Stocks GIA", holdings: holdings,
                                snapshots: snapshots, allowImport: true, accountType: "Stocks GIA",
                                isRefreshing: isRefreshing, refreshAction: { await refreshPrices(force: true) },
-                               onShowPension: { selectedTab = .pension })
+                               onShowPension: { selectTab(.pension) })
         case .stocksISA:
             HoldingSectionView(title: tab.rawValue, account: "Stocks ISA", holdings: holdings,
                                snapshots: snapshots, allowImport: true, accountType: "Stocks ISA",
@@ -479,7 +489,8 @@ struct ContentView: View {
         case .property:
             PropertyTabView(properties: properties, snapshots: snapshots, onShowPension: { selectedTab = .pension })
         case .pension:
-            PensionTabView(pensions: pensionBalances, snapshots: snapshots)
+            PensionTabView(pensions: pensionBalances, snapshots: snapshots,
+                           onBack: { selectTab(overflowReturnTab ?? .overview) })
         }
     }
 
@@ -568,7 +579,7 @@ struct ContentView: View {
             Rectangle().fill(Color(uiColor: .separator).opacity(0.35)).frame(height: 0.5)
             HStack(spacing: 0) {
                 ForEach(orderedTabs) { tab in
-                    Button { selectedTab = tab } label: {
+                    Button { selectTab(tab) } label: {
                         VStack(spacing: 4) {
                             Image(systemName: tab.symbol)
                                 .font(.system(size: 18, weight: selectedTab == tab ? .semibold : .regular))
@@ -765,6 +776,7 @@ private struct PensionTabView: View {
     @Environment(\.portfolioNumbersHidden) private var numbersHidden
     let pensions: [PensionBalance]
     let snapshots: [PortfolioSnapshot]
+    let onBack: () -> Void
     @State private var showingAdd = false
     private var value: Double { pensions.reduce(0) { $0 + $1.totalValue } }
     private var sortedPensions: [PensionBalance] { pensions.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending } }
@@ -806,6 +818,11 @@ private struct PensionTabView: View {
             }
             .navigationTitle("Pension")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: onBack) {
+                        Label("Back", systemImage: "chevron.left")
+                    }
+                }
                 if !numbersHidden {
                     ToolbarItem(placement: .topBarTrailing) { Button { showingAdd = true } label: { Image(systemName: "plus") } }
                 }
