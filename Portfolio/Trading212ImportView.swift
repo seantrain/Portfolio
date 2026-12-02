@@ -333,6 +333,8 @@ struct Trading212ImportView: View {
     @State private var statusMessage = "Import your Trading 212 history or connect the read-only API."
     @State private var showingFilePicker = false
     @State private var selectedMode = "CSV"
+    @State private var automaticallyAllocateISA = true
+    private var transactionImportSource: String { accountType == "Stocks ISA" ? "Trading212-ISA CSV" : "Trading212 CSV" }
     @Query(sort: \PortfolioTransaction.date, order: .reverse) private var allTransactions: [PortfolioTransaction]
 
     init(accountType: String = "Stocks GIA") {
@@ -353,6 +355,14 @@ struct Trading212ImportView: View {
                         Text("Direct API").tag("API")
                     }
                     .pickerStyle(.segmented)
+                }
+                if accountType == "Stocks ISA" {
+                    Section("ISA allowance") {
+                        Toggle("Automatically allocate ISA allowance", isOn: $automaticallyAllocateISA)
+                        Text("When selected, this import allocates this tax year’s stock purchases from Buy transactions only, plus the Trading 212 cash balance once. Dividends, interest and other payments are excluded.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Section("Important") {
                     let folderName = accountType == "Stocks ISA" ? "Trading 212 Stocks ISA" : "Trading 212 Brokerage"
@@ -483,7 +493,10 @@ struct Trading212ImportView: View {
             guard !events.isEmpty else { throw Trading212ImportError.invalidCSV }
             let holdingCount = rebuildCSVHoldings(from: events)
             let replacementSymbols = transactionSymbols(for: events, source: "Trading212 CSV")
-            let result = try importEvents(events, source: "Trading212 CSV", replacingSymbols: replacementSymbols)
+            let result = try importEvents(events, source: transactionImportSource, replacingSymbols: replacementSymbols)
+            if automaticallyAllocateISA {
+                automaticallyAllocateISAAllowance(importSource: transactionImportSource)
+            }
             try modelContext.save()
             statusMessage = "CSV import complete. \(holdingCount) positions reconstructed from exported trades. " + result.summary + " Existing Trading 212 transaction history for these holdings was replaced. For accurate positions, export the full available history."
         } catch {
@@ -523,6 +536,9 @@ struct Trading212ImportView: View {
                 numeric(cashDetails, keys: ["reservedForOrders"])
             if cash > 0 {
                 upsertCashHolding(cash, source: apiSource)
+            }
+            if automaticallyAllocateISA {
+                automaticallyAllocateISAAllowance(importSource: apiSource + " API")
             }
             try modelContext.save()
             statusMessage = "API sync complete. \(holdingCount) open positions synchronised and \(dividendCount) dividends updated. " + result.summary
@@ -627,6 +643,37 @@ struct Trading212ImportView: View {
         }
         try? modelContext.save()
         return synced
+    }
+
+    @MainActor
+    private func automaticallyAllocateISAAllowance(importSource: String) {
+        guard accountType == "Stocks ISA" else { return }
+        let taxYear = currentISATaxYearStartYear()
+        let start = Calendar.current.date(from: DateComponents(year: taxYear, month: 4, day: 6)) ?? .distantPast
+        let end = Calendar.current.date(from: DateComponents(year: taxYear + 1, month: 4, day: 6)) ?? .distantFuture
+        let holdings = (try? modelContext.fetch(FetchDescriptor<Holding>())) ?? []
+        let transactions = (try? modelContext.fetch(FetchDescriptor<PortfolioTransaction>())) ?? []
+        let accountHoldings = holdings.filter { $0.accountType == "Stocks ISA" }
+
+        for holding in accountHoldings where holding.externalSource == apiSource || holding.externalSource == "Trading212 CSV" {
+            let allocation: Double
+            if holding.externalID == "CASH" && holding.symbol == "T212-CASH" {
+                // The live Trading 212 cash holding is allocated once as a balance,
+                // never again through cash deposits or other transaction rows.
+                allocation = max(0, holding.marketValue)
+            } else {
+                allocation = transactions
+                    .filter {
+                        $0.holdingSymbol.caseInsensitiveCompare(holding.symbol) == .orderedSame &&
+                        $0.date >= start && $0.date < end &&
+                        $0.type == "Buy" &&
+                        ($0.importSource == nil || $0.importSource == importSource)
+                    }
+                    .reduce(0.0) { $0 + $1.grossValue + $1.fee }
+            }
+            holding.isaAllowanceAllocated = allocation
+            holding.isaAllowanceTaxYear = taxYear
+        }
     }
 
     @MainActor

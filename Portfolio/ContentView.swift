@@ -1305,15 +1305,7 @@ private struct HoldingSectionView: View {
         let taxYearStart = Calendar.current.date(from: DateComponents(year: taxYear, month: 4, day: 6)) ?? .distantPast
         let nextTaxYearStart = Calendar.current.date(from: DateComponents(year: taxYear + 1, month: 4, day: 6)) ?? .distantFuture
         func allocation(for holding: Holding) -> Double {
-            let recorded = holding.isaAllowanceTaxYear == taxYear ? (holding.isaAllowanceAllocated ?? 0) : 0
-            let fromTransactions = allTransactions
-                .filter { $0.holdingSymbol.caseInsensitiveCompare(holding.symbol) == .orderedSame && $0.date >= taxYearStart && $0.date < nextTaxYearStart }
-                .reduce(0.0) { total, transaction in
-                    if transaction.type == "Buy" { return total + transaction.grossValue + transaction.fee }
-                    if transaction.type == "Deposit" { return total + transaction.cashAmount }
-                    return total
-                }
-            return max(recorded, fromTransactions)
+            holding.isaAllowanceTaxYear == taxYear ? (holding.isaAllowanceAllocated ?? 0) : 0
         }
         let isaHoldings = holdings.filter { $0.accountType == "Stocks ISA" && $0.assetType != "Crypto" }
         let lifetimeHoldings = holdings.filter { $0.accountType == "Lifetime ISA" && $0.assetType != "Crypto" }
@@ -1669,12 +1661,7 @@ private struct HoldingDetailView: View {
         let start = Calendar.current.date(from: DateComponents(year: taxYear, month: 4, day: 6)) ?? .distantPast
         let end = Calendar.current.date(from: DateComponents(year: taxYear + 1, month: 4, day: 6)) ?? .distantFuture
         let manual = holding.isaAllowanceTaxYear == taxYear ? (holding.isaAllowanceAllocated ?? 0) : 0
-        let automatic = transactions.filter { $0.date >= start && $0.date < end }.reduce(0.0) { total, transaction in
-            if transaction.type == "Buy" { return total + transaction.grossValue + transaction.fee }
-            if transaction.type == "Deposit" { return total + transaction.cashAmount }
-            return total
-        }
-        return max(manual, automatic)
+        return manual
     }
 
     var body: some View {
