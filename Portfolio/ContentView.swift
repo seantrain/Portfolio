@@ -913,27 +913,51 @@ private struct CashTabView: View {
         let endYear = now <= aprilFifthThisYear ? thisYear : thisYear + 1
         return calendar.date(from: DateComponents(year: endYear, month: 4, day: 5))!
     }
+    private func projectionEnd(for account: CashAccount, through endDate: Date) -> Date {
+        min(endDate, account.maturityDate ?? endDate)
+    }
+
     private func projectedReturn(for account: CashAccount, through endDate: Date) -> Double {
         guard !account.isDebt, let rate = account.interestRate, rate > 0, account.balance > 0 else { return 0 }
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
-        let requestedEnd = account.interestCalculation == "At maturity" ? (account.maturityDate ?? endDate) : endDate
-        let cappedEnd = min(requestedEnd, account.maturityDate ?? requestedEnd)
-        guard let dayAfterEnd = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: cappedEnd)),
-              dayAfterEnd > today else { return 0 }
-        let days = calendar.dateComponents([.day], from: today, to: dayAfterEnd).day ?? 0
+        let cappedEnd = projectionEnd(for: account, through: endDate)
+        guard cappedEnd > today else { return 0 }
+
+        // The field is entered as AER, so use its effective monthly equivalent
+        // rather than treating AER / 12 as a nominal rate.
+        let annualRate = rate / 100
+        let monthlyRate = pow(1 + annualRate, 1.0 / 12.0) - 1
         let months = max(0, calendar.dateComponents([.month], from: today, to: cappedEnd).month ?? 0)
+
         if account.accountType == "Regular savings" {
-            let monthlyRate = rate / 100 / 12
-            let existingBalanceInterest = account.balance * monthlyRate * Double(months)
-            let deposit = account.monthlyDeposit ?? 0
-            let futureDepositInterest = deposit * monthlyRate * Double(months * (months + 1)) / 2
+            let existingBalanceInterest = account.balance * (pow(1 + monthlyRate, Double(months)) - 1)
+            let deposit = max(0, account.monthlyDeposit ?? 0)
+            // Conservatively assume each future monthly contribution is made at month-end.
+            let futureDepositInterest = (0..<months).reduce(0.0) { total, monthIndex in
+                total + deposit * (pow(1 + monthlyRate, Double(months - monthIndex - 1)) - 1)
+            }
             return existingBalanceInterest + futureDepositInterest
         }
+
         if account.interestCalculation == "At maturity" {
-            return account.balance * rate / 100 * Double(days) / 365
+            let days = calendar.dateComponents([.day], from: today, to: cappedEnd).day ?? 0
+            return account.balance * (pow(1 + annualRate, Double(max(0, days)) / 365.0) - 1)
         }
-        return account.balance * rate / 100 / 12 * Double(months)
+
+        return account.balance * (pow(1 + monthlyRate, Double(months)) - 1)
+    }
+
+    private func projectedPremiumBondsPrize(for account: CashAccount, through endDate: Date) -> Double {
+        guard account.accountType == "Premium Bonds", let rate = account.interestRate,
+              rate > 0, account.balance > 0 else { return 0 }
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        let end = min(endDate, account.maturityDate ?? endDate)
+        guard end > today else { return 0 }
+        let days = calendar.dateComponents([.day], from: today, to: end).day ?? 0
+        // Prize-fund rate is an expected-value estimate, not guaranteed interest.
+        return account.balance * (rate / 100) * Double(max(0, days)) / 365
     }
     private var projectedInterest: Double {
         accounts.filter { !$0.isDebt && $0.accountType != "Premium Bonds" }
@@ -941,7 +965,7 @@ private struct CashTabView: View {
     }
     private var projectedPremiumBondsPrizes: Double {
         accounts.filter { !$0.isDebt && $0.accountType == "Premium Bonds" }
-            .reduce(0) { $0 + projectedReturn(for: $1, through: taxYearEnd) }
+            .reduce(0) { $0 + projectedPremiumBondsPrize(for: $1, through: taxYearEnd) }
     }
     private var sorted: [CashAccount] {
         switch sort {
@@ -958,7 +982,7 @@ private struct CashTabView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(total, format: .currency(code: "GBP")).font(.system(size: 30, weight: .bold, design: .rounded))
                         Text("Net cash value (after debt)").font(.caption).foregroundStyle(.secondary)
-                        Text("Estimated savings interest (based on account terms)")
+                        Text("Estimated savings interest to \(taxYearEnd.formatted(date: .long, time: .omitted))")
                             .font(.caption).foregroundStyle(.secondary).padding(.top, 5)
                         Text(projectedInterest, format: .currency(code: "GBP"))
                             .font(.title3.weight(.semibold)).foregroundStyle(.green)
@@ -966,7 +990,7 @@ private struct CashTabView: View {
                             Text("Plus estimated Premium Bonds prize value: \(projectedPremiumBondsPrizes, format: .currency(code: "GBP"))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        Text("Monthly uses 1/12 of the annual rate for each month held. At maturity estimates interest through the maturity date. Regular savers use monthly deposits and a regular-saver calculation. Debt is excluded.")
+                        Text("Rates are treated as AER and converted to an effective monthly rate. Monthly projects full monthly periods; At maturity projects through the maturity date. Regular-saver deposits are assumed to be made at month-end. Premium Bonds are shown separately as an expected prize estimate, not guaranteed interest. Debt is excluded.")
                             .font(.caption2).foregroundStyle(.secondary)
                     }.padding(.vertical, 6)
                 }
@@ -991,7 +1015,15 @@ private struct CashTabView: View {
                                     }.font(.caption2).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Text(account.netBalance, format: .currency(code: "GBP")).font(.subheadline.weight(.semibold)).foregroundStyle(account.isDebt ? .red : .primary)
+                                VStack(alignment: .trailing, spacing: 3) {
+                                    Text(account.netBalance, format: .currency(code: "GBP"))
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(account.isDebt ? .red : .primary)
+                                    if !account.isDebt, let rate = account.interestRate, rate > 0 {
+                                        Text("\(account.accountType == "Premium Bonds" ? "Est. prizes:" : "Est. interest:") \(account.accountType == "Premium Bonds" ? projectedPremiumBondsPrize(for: account, through: taxYearEnd) : projectedReturn(for: account, through: taxYearEnd), format: .currency(code: "GBP"))")
+                                            .font(.caption2).foregroundStyle(.green)
+                                    }
+                                }
                             }
                         }
                     }
@@ -1018,7 +1050,7 @@ private struct CashAccountDetailView: View {
                 LabeledContent("Type", value: account.accountType)
                 LabeledContent(account.isDebt ? "Amount owed" : "Current balance", value: account.netBalance.formatted(.currency(code: "GBP")))
                 if let rate = account.interestRate {
-                    LabeledContent("Interest rate", value: rate.formatted(.number.precision(.fractionLength(2))) + "%")
+                    LabeledContent(account.accountType == "Premium Bonds" ? "Prize fund rate" : "Interest rate", value: rate.formatted(.number.precision(.fractionLength(2))) + "%")
                 }
                 if !account.isDebt, account.accountType != "Premium Bonds", account.accountType != "Current account" {
                     LabeledContent("Interest calculation", value: account.interestCalculation ?? "Monthly")
@@ -1079,7 +1111,7 @@ private struct CashAccountFormView: View {
                     }
                     TextField(accountType == "Credit card" || accountType == "Loan" ? "Amount owed (£)" : "Balance (£)", text: $balance).keyboardType(.decimalPad)
                     if !["Credit card", "Loan", "Current account"].contains(accountType) {
-                        TextField("Interest rate (% AER)", text: $interestRate).keyboardType(.decimalPad)
+                        TextField(accountType == "Premium Bonds" ? "Prize fund rate (%)" : "Interest rate (% AER)", text: $interestRate).keyboardType(.decimalPad)
                         if accountType != "Premium Bonds" {
                             Picker("Interest calculation", selection: $interestCalculation) {
                                 Text("Monthly").tag("Monthly")
