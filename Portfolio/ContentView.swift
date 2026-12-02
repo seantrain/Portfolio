@@ -62,6 +62,7 @@ private enum PortfolioTab: String, CaseIterable, Identifiable {
     case cash = "Cash"
     case crypto = "Crypto"
     case property = "Property"
+    case pension = "Pension"
     var id: String { rawValue }
     static let defaultOrder = ["Overview", "Stocks", "Stocks ISA", "Cash", "Crypto", "Property"]
     var symbol: String {
@@ -72,6 +73,7 @@ private enum PortfolioTab: String, CaseIterable, Identifiable {
         case .cash: return "banknote"
         case .crypto: return "bitcoinsign.circle"
         case .property: return "house"
+        case .pension: return "banknote"
         }
     }
 }
@@ -235,6 +237,16 @@ final class DividendPayment {
 }
 
 @Model
+final class PensionBalance {
+    var totalValue: Double
+    var updatedAt: Date
+    init(totalValue: Double) {
+        self.totalValue = totalValue
+        self.updatedAt = .now
+    }
+}
+
+@Model
 final class PropertyAsset {
     var name: String
     var category: String = "Property"
@@ -258,6 +270,7 @@ struct ContentView: View {
     @Query private var holdings: [Holding]
     @Query private var cashAccounts: [CashAccount]
     @Query private var properties: [PropertyAsset]
+    @Query private var pensionBalances: [PensionBalance]
     @Query(sort: \PortfolioSnapshot.capturedAt) private var snapshots: [PortfolioSnapshot]
     @Environment(\.scenePhase) private var scenePhase
     @State private var isRefreshing = false
@@ -270,13 +283,14 @@ struct ContentView: View {
     @AppStorage("portfolioSnapshotSchemaVersion") private var snapshotSchemaVersion = 1
     private var orderedTabs: [PortfolioTab] {
         let stored = tabOrderStorage.split(separator: "|").compactMap { PortfolioTab(rawValue: String($0)) }
-        return stored + PortfolioTab.allCases.filter { !stored.contains($0) }
+        return stored.filter { $0 != .pension } + PortfolioTab.allCases.filter { $0 != .pension && !stored.contains($0) }
     }
 
     private var investmentValue: Double { holdings.reduce(0) { $0 + $1.marketValue } }
     private var cashValue: Double { cashAccounts.reduce(0) { $0 + $1.netBalance } }
     private var propertyEquity: Double { properties.reduce(0) { $0 + $1.equity } }
-    private var totalValue: Double { investmentValue + cashValue + propertyEquity }
+    private var pensionValue: Double { pensionBalances.first?.totalValue ?? 0 }
+    private var totalValue: Double { investmentValue + cashValue + propertyEquity + pensionValue }
 
     var body: some View {
         ZStack {
@@ -349,24 +363,29 @@ struct ContentView: View {
         switch tab {
         case .overview:
             OverviewTabView(holdings: holdings, cashAccounts: cashAccounts, properties: properties,
-                            snapshots: snapshots, totalValue: totalValue, isRefreshing: isRefreshing,
-                            refreshAction: { await refreshPrices(force: true) })
+                            snapshots: snapshots, totalValue: totalValue, pensionValue: pensionValue, isRefreshing: isRefreshing,
+                            refreshAction: { await refreshPrices(force: true) }, onShowPension: { selectedTab = .pension })
         case .stocks:
             HoldingSectionView(title: tab.rawValue, account: "Stocks GIA", holdings: holdings,
                                snapshots: snapshots, allowImport: true, accountType: "Stocks GIA",
-                               isRefreshing: isRefreshing, refreshAction: { await refreshPrices(force: true) })
+                               isRefreshing: isRefreshing, refreshAction: { await refreshPrices(force: true) },
+                               onShowPension: { selectedTab = .pension })
         case .stocksISA:
             HoldingSectionView(title: tab.rawValue, account: "Stocks ISA", holdings: holdings,
                                snapshots: snapshots, allowImport: true, accountType: "Stocks ISA",
-                               isRefreshing: isRefreshing, refreshAction: { await refreshPrices(force: true) })
+                               isRefreshing: isRefreshing, refreshAction: { await refreshPrices(force: true) },
+                               onShowPension: { selectedTab = .pension })
         case .cash:
-            CashTabView(accounts: cashAccounts, snapshots: snapshots)
+            CashTabView(accounts: cashAccounts, snapshots: snapshots, onShowPension: { selectedTab = .pension })
         case .crypto:
             HoldingSectionView(title: tab.rawValue, account: "Crypto", holdings: holdings,
                                snapshots: snapshots, allowImport: false, accountType: "Crypto",
-                               isRefreshing: isRefreshing, refreshAction: { await refreshPrices(force: true) })
+                               isRefreshing: isRefreshing, refreshAction: { await refreshPrices(force: true) },
+                               onShowPension: { selectedTab = .pension })
         case .property:
-            PropertyTabView(properties: properties, snapshots: snapshots)
+            PropertyTabView(properties: properties, snapshots: snapshots, onShowPension: { selectedTab = .pension })
+        case .pension:
+            PensionTabView(pension: pensionBalances.first, snapshots: snapshots)
         }
     }
 
@@ -414,7 +433,8 @@ struct ContentView: View {
         let cash = cashAccounts.reduce(0) { $0 + $1.netBalance }
         let crypto = holdings.filter { $0.assetType == "Crypto" }.reduce(0) { $0 + $1.marketValue }
         let property = properties.reduce(0) { $0 + $1.equity }
-        let total = stocks + isa + cash + crypto + property
+        let pension = pensionBalances.first?.totalValue ?? 0
+        let total = stocks + isa + cash + crypto + property + pension
         guard total > 0 else { return }
         let now = Date.now
         var descriptor = FetchDescriptor<PortfolioSnapshot>(sortBy: [SortDescriptor(\PortfolioSnapshot.capturedAt, order: .reverse)])
@@ -428,12 +448,13 @@ struct ContentView: View {
             latest.cashValue = cash
             latest.cryptoValue = crypto
             latest.propertyValue = property
+            latest.pensionValue = pension
             latest.totalCostBasis = holdings.reduce(0) { $0 + $1.costBasis }
         } else {
             modelContext.insert(PortfolioSnapshot(capturedAt: now, totalValue: total,
                 totalCostBasis: holdings.reduce(0) { $0 + $1.costBasis },
                 stocksValue: stocks, stocksISAValue: isa, cashValue: cash,
-                cryptoValue: crypto, propertyValue: property))
+                cryptoValue: crypto, propertyValue: property, pensionValue: pension))
         }
         try? modelContext.save()
         let history = (try? modelContext.fetch(FetchDescriptor<PortfolioSnapshot>(
@@ -478,6 +499,18 @@ struct ContentView: View {
 
 }
 
+private struct MoreMenuButton: View {
+    let onShowPension: () -> Void
+    var body: some View {
+        Menu {
+            Button(action: onShowPension) { Label("Pension", systemImage: "banknote") }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .accessibilityLabel("More sections")
+    }
+}
+
 private struct PortfolioLockView: View {
     let onUnlock: () -> Void
     var body: some View {
@@ -503,8 +536,10 @@ private struct OverviewTabView: View {
     let properties: [PropertyAsset]
     let snapshots: [PortfolioSnapshot]
     let totalValue: Double
+    let pensionValue: Double
     let isRefreshing: Bool
     let refreshAction: () async -> Void
+    let onShowPension: () -> Void
     @State private var showingSettings = false
     private var stocks: Double { holdings.filter { $0.assetType != "Crypto" && $0.accountType != "Stocks ISA" }.reduce(0) { $0 + $1.marketValue } }
     private var isa: Double { holdings.filter { $0.accountType == "Stocks ISA" && $0.assetType != "Crypto" }.reduce(0) { $0 + $1.marketValue } }
@@ -517,7 +552,8 @@ private struct OverviewTabView: View {
             ("Stocks ISA", isa, "building.columns"),
             ("Cash", cash, "banknote"),
             ("Crypto", crypto, "bitcoinsign.circle"),
-            ("Property & valuables", equity, "house")
+            ("Property & valuables", equity, "house"),
+            ("Pension", pensionValue, "banknote")
         ].sorted { $0.value > $1.value }
     }
     private var historyPoints: [PortfolioHistoryPoint] {
@@ -525,7 +561,7 @@ private struct OverviewTabView: View {
             guard let stocks = point.stocksValue, let isa = point.stocksISAValue,
                   let cash = point.cashValue, let crypto = point.cryptoValue,
                   let property = point.propertyValue else { return nil }
-            return PortfolioHistoryPoint(date: point.capturedAt, value: stocks + isa + cash + crypto + property)
+            return PortfolioHistoryPoint(date: point.capturedAt, value: stocks + isa + cash + crypto + property + (point.pensionValue ?? 0))
         }
     }
     var body: some View {
@@ -536,7 +572,7 @@ private struct OverviewTabView: View {
                         Text("TOTAL NET WORTH").font(.caption.weight(.bold)).tracking(1.1).foregroundStyle(.secondary)
                         Text(totalValue, format: .currency(code: "GBP"))
                             .font(.system(size: 38, weight: .bold, design: .rounded)).minimumScaleFactor(0.65).lineLimit(1)
-                        Text("Combined value across all six portfolio areas").font(.caption).foregroundStyle(.secondary)
+                        Text("Combined value across all seven portfolio areas").font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(20).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
@@ -566,6 +602,7 @@ private struct OverviewTabView: View {
                     Button { showingSettings = true } label: { Image(systemName: "gearshape") }
                         .accessibilityLabel("Settings")
                 }
+                ToolbarItem(placement: .topBarTrailing) { MoreMenuButton(onShowPension: onShowPension) }
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
                         Task { await refreshAction() }
@@ -599,6 +636,80 @@ private struct OverviewTabView: View {
     }
 }
 
+
+private struct PensionTabView: View {
+    let pension: PensionBalance?
+    let snapshots: [PortfolioSnapshot]
+    @State private var showingEdit = false
+    private var value: Double { pension?.totalValue ?? 0 }
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(value, format: .currency(code: "GBP"))
+                            .font(.system(size: 32, weight: .bold, design: .rounded))
+                        Text("Total pension value").font(.caption).foregroundStyle(.secondary)
+                    }.padding(.vertical, 6)
+                    Button { showingEdit = true } label: {
+                        Label(pension == nil ? "Add pension value" : "Update pension value", systemImage: "pencil")
+                    }
+                }
+                Section {
+                    PortfolioHistoryChart(title: "Pension value over time",
+                        points: snapshots.compactMap { point in point.pensionValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } })
+                        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                }
+                Section {
+                    Text("Your pension is included in Total Net Worth, but excluded from Liquid Assets.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Pension")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showingEdit = true } label: { Image(systemName: "pencil") } } }
+            .sheet(isPresented: $showingEdit) { PensionValueFormView(pension: pension) }
+        }
+    }
+}
+
+private struct PensionValueFormView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    let pension: PensionBalance?
+    @State private var value: String
+    init(pension: PensionBalance?) {
+        self.pension = pension
+        _value = State(initialValue: pension.map { String($0.totalValue) } ?? "")
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Pension valuation") {
+                    TextField("Total pension value (£)", text: $value).keyboardType(.decimalPad)
+                    Text("Enter the combined current value of your pension savings.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle(pension == nil ? "Add pension value" : "Update pension value")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save).disabled((Double(value) ?? -1) < 0 || Double(value) == nil)
+                }
+            }
+        }
+    }
+    private func save() {
+        guard let amount = Double(value), amount >= 0 else { return }
+        if let pension {
+            pension.totalValue = amount
+            pension.updatedAt = .now
+        } else {
+            modelContext.insert(PensionBalance(totalValue: amount))
+        }
+        dismiss()
+    }
+}
 
 private struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
@@ -708,7 +819,7 @@ private struct SettingsView: View {
             }
             .onAppear {
                 let stored = tabOrderStorage.split(separator: "|").map(String.init)
-                editableTabOrder = stored.count == PortfolioTab.allCases.count ? stored : PortfolioTab.defaultOrder
+                editableTabOrder = stored.count == PortfolioTab.defaultOrder.count ? stored : PortfolioTab.defaultOrder
                 Task { await refreshNotifications() }
             }
             .onChange(of: updateRemindersEnabled) { _, _ in Task { await refreshNotifications() } }
@@ -766,6 +877,7 @@ private struct HoldingSectionView: View {
     let accountType: String
     let isRefreshing: Bool
     let refreshAction: () async -> Void
+    let onShowPension: () -> Void
     @State private var showingAdd = false
     @State private var showingImport = false
     @State private var sort: HoldingSort = .value
@@ -888,6 +1000,7 @@ private struct HoldingSectionView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showingAdd = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add holding")
                 }
+                ToolbarItem(placement: .topBarTrailing) { MoreMenuButton(onShowPension: onShowPension) }
             }
             .sheet(isPresented: $showingAdd) {
                 AddHoldingView(defaultAccount: account == "Crypto" ? "Stocks GIA" : account, cryptoOnly: account == "Crypto")
@@ -1172,6 +1285,7 @@ private struct AddHoldingView: View {
 private struct CashTabView: View {
     let accounts: [CashAccount]
     let snapshots: [PortfolioSnapshot]
+    let onShowPension: () -> Void
     @State private var showingAdd = false
     @State private var sort: CashSort = .value
     private var total: Double { accounts.reduce(0) { $0 + $1.netBalance } }
@@ -1310,7 +1424,10 @@ private struct CashTabView: View {
                 }
             }
             .navigationTitle("Cash")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showingAdd = true } label: { Image(systemName: "plus") } } }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button { showingAdd = true } label: { Image(systemName: "plus") } }
+                ToolbarItem(placement: .topBarTrailing) { MoreMenuButton(onShowPension: onShowPension) }
+            }
             .sheet(isPresented: $showingAdd) { CashAccountFormView() }
         }
     }
@@ -1547,6 +1664,7 @@ private struct CashAccountFormView: View {
 private struct PropertyTabView: View {
     let properties: [PropertyAsset]
     let snapshots: [PortfolioSnapshot]
+    let onShowPension: () -> Void
     @State private var showingAdd = false
     @State private var sort: PropertySort = .value
     private var totalValue: Double { properties.reduce(0) { $0 + $1.currentValue } }
@@ -1603,7 +1721,10 @@ private struct PropertyTabView: View {
                 }
             }
             .navigationTitle("Property")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showingAdd = true } label: { Image(systemName: "plus") } } }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button { showingAdd = true } label: { Image(systemName: "plus") } }
+                ToolbarItem(placement: .topBarTrailing) { MoreMenuButton(onShowPension: onShowPension) }
+            }
             .sheet(isPresented: $showingAdd) { PropertyFormView() }
         }
     }
