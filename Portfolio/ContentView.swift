@@ -511,7 +511,7 @@ struct ContentView: View {
             HoldingSectionView(title: tab.rawValue, account: "Stocks ISA", holdings: holdings,
                                snapshots: snapshots, allowImport: true, accountType: "Stocks ISA",
                                isRefreshing: isRefreshing, refreshAction: { await refreshPrices(force: true) },
-                               onShowPension: { selectedTab = .pension }, cashISAAccounts: cashAccounts.filter { $0.accountType == "Cash ISA" })
+                               onShowPension: { selectedTab = .pension }, cashISAAccounts: cashAccounts.filter { ["Cash ISA", "Lifetime ISA"].contains($0.accountType) })
         case .cash:
             CashTabView(accounts: cashAccounts, snapshots: snapshots, onShowPension: { selectedTab = .pension })
         case .crypto:
@@ -566,9 +566,9 @@ struct ContentView: View {
 
     @MainActor
     private func recordSnapshot() {
-        let stocks = holdings.filter { $0.assetType != "Crypto" && $0.accountType != "Stocks ISA" }.reduce(0) { $0 + $1.marketValue }
-        let isa = holdings.filter { $0.accountType == "Stocks ISA" && $0.assetType != "Crypto" }.reduce(0) { $0 + $1.marketValue } + cashAccounts.filter { $0.accountType == "Cash ISA" }.reduce(0) { $0 + $1.netBalance }
-        let cash = cashAccounts.filter { $0.accountType != "Cash ISA" }.reduce(0) { $0 + $1.netBalance }
+        let stocks = holdings.filter { $0.assetType != "Crypto" && !["Stocks ISA", "Lifetime ISA"].contains($0.accountType ?? "") }.reduce(0) { $0 + $1.marketValue }
+        let isa = holdings.filter { ["Stocks ISA", "Lifetime ISA"].contains($0.accountType ?? "") && $0.assetType != "Crypto" }.reduce(0) { $0 + $1.marketValue } + cashAccounts.filter { ["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance }
+        let cash = cashAccounts.filter { !["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance }
         let crypto = holdings.filter { $0.assetType == "Crypto" }.reduce(0) { $0 + $1.marketValue }
         let property = properties.reduce(0) { $0 + $1.equity }
         let pension = pensionBalances.reduce(0) { $0 + $1.totalValue }
@@ -684,10 +684,10 @@ private struct OverviewTabView: View {
     let onSelectTab: (PortfolioTab) -> Void
     @State private var showingSettings = false
     private let orderedOverviewSections = ["netWorth", "liquidAssets", "breakdown", "history"]
-    private var stocks: Double { holdings.filter { $0.assetType != "Crypto" && $0.accountType != "Stocks ISA" }.reduce(0) { $0 + $1.marketValue } }
-    private var isa: Double { holdings.filter { $0.accountType == "Stocks ISA" && $0.assetType != "Crypto" }.reduce(0) { $0 + $1.marketValue } + cashAccounts.filter { $0.accountType == "Cash ISA" }.reduce(0) { $0 + $1.netBalance } }
+    private var stocks: Double { holdings.filter { $0.assetType != "Crypto" && !["Stocks ISA", "Lifetime ISA"].contains($0.accountType ?? "") }.reduce(0) { $0 + $1.marketValue } }
+    private var isa: Double { holdings.filter { ["Stocks ISA", "Lifetime ISA"].contains($0.accountType ?? "") && $0.assetType != "Crypto" }.reduce(0) { $0 + $1.marketValue } + cashAccounts.filter { ["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance } }
     private var crypto: Double { holdings.filter { $0.assetType == "Crypto" }.reduce(0) { $0 + $1.marketValue } }
-    private var cash: Double { cashAccounts.filter { $0.accountType != "Cash ISA" }.reduce(0) { $0 + $1.netBalance } }
+    private var cash: Double { cashAccounts.filter { !["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance } }
     private var equity: Double { properties.reduce(0) { $0 + $1.equity } }
     private var sortedBreakdown: [(title: String, value: Double, icon: String)] {
         [
@@ -843,10 +843,6 @@ private struct PensionTabView: View {
                 } else {
                     ContentUnavailableView("No pensions yet", systemImage: "building.columns",
                         description: Text("Tap + to add your first pension."))
-                }
-                Section {
-                    Text("Your pensions are included in Total Net Worth, but excluded from Liquid Assets.")
-                        .font(.footnote).foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("Pension")
@@ -1221,6 +1217,8 @@ private struct HoldingSectionView: View {
     var cashISAAccounts: [CashAccount] = []
     @State private var showingAdd = false
     @State private var showingAddCashISA = false
+    @State private var showingAddLifetimeHolding = false
+    @State private var showingAddLifetimeCash = false
     @State private var showingImport = false
     @State private var showingDividendCalendar = false
     @AppStorage("portfolio.sort.holdings.stocksGIA") private var stocksGIASortRawValue = HoldingSort.name.rawValue
@@ -1262,8 +1260,8 @@ private struct HoldingSectionView: View {
     private var allTimeDividendTotal: Double { sectionDividends.reduce(0) { $0 + $1.amount } }
     private var filtered: [Holding] {
         if account == "Crypto" { return holdings.filter { $0.assetType == "Crypto" } }
-        if account == "Stocks ISA" { return holdings.filter { $0.accountType == "Stocks ISA" && $0.assetType != "Crypto" } }
-        return holdings.filter { $0.accountType != "Stocks ISA" && $0.assetType != "Crypto" }
+        if account == "Stocks ISA" { return holdings.filter { ["Stocks ISA", "Lifetime ISA"].contains($0.accountType ?? "") && $0.assetType != "Crypto" } }
+        return holdings.filter { !["Stocks ISA", "Lifetime ISA"].contains($0.accountType ?? "") && $0.assetType != "Crypto" }
     }
     private var groupedHoldings: [(key: String, value: [Holding])] {
         let groups = Dictionary(grouping: filtered) {
@@ -1350,18 +1348,24 @@ private struct HoldingSectionView: View {
 
                     }
                 }
-                if account == "Stocks ISA", !cashISAAccounts.isEmpty {
-                    Section("Cash ISAs") {
-                        ForEach(cashISAAccounts) { cashISA in
-                            NavigationLink { CashAccountDetailView(account: cashISA) } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(cashISA.name).font(.subheadline.weight(.semibold))
-                                        Text("Cash ISA · " + String(format: "%.2f", cashISA.interestRate ?? 0) + "% AER").font(.caption).foregroundStyle(.secondary)
-                                        if let maturity = cashISA.maturityDate { Text("Matures " + maturity.formatted(date: .abbreviated, time: .omitted)).font(.caption2).foregroundStyle(.secondary) }
+                if account == "Stocks ISA" {
+                    ForEach(["Cash ISA", "Lifetime ISA"], id: \.self) { isaType in
+                        let matchingAccounts = cashISAAccounts.filter { $0.accountType == isaType }
+                        if !matchingAccounts.isEmpty {
+                            Section(isaType == "Cash ISA" ? "Cash ISAs" : "Lifetime ISA · Cash") {
+                                ForEach(matchingAccounts) { isaAccount in
+                                    NavigationLink { CashAccountDetailView(account: isaAccount) } label: {
+                                        HStack {
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Text(isaAccount.name).font(.subheadline.weight(.semibold))
+                                                Text(isaType + (isaAccount.interestRate.map { " · " + String(format: "%.2f", $0) + "% AER" } ?? ""))
+                                                    .font(.caption).foregroundStyle(.secondary)
+                                                if let maturity = isaAccount.maturityDate { Text("Matures " + maturity.formatted(date: .abbreviated, time: .omitted)).font(.caption2).foregroundStyle(.secondary) }
+                                            }
+                                            Spacer()
+                                            PrivacyText(value: isaAccount.balance.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
+                                        }
                                     }
-                                    Spacer()
-                                    PrivacyText(value: cashISA.balance.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
                                 }
                             }
                         }
@@ -1397,7 +1401,9 @@ private struct HoldingSectionView: View {
                     if account == "Stocks ISA" {
                         Menu {
                             Button("Add stock or fund", systemImage: "chart.line.uptrend.xyaxis") { showingAdd = true }
+                            Button("Add Lifetime ISA holding", systemImage: "chart.line.uptrend.xyaxis") { showingAddLifetimeHolding = true }
                             Button("Add Cash ISA", systemImage: "banknote") { showingAddCashISA = true }
+                            Button("Add Lifetime ISA cash", systemImage: "banknote") { showingAddLifetimeCash = true }
                         } label: { Image(systemName: "plus") }
                     } else {
                         Button { showingAdd = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add holding")
@@ -1408,6 +1414,8 @@ private struct HoldingSectionView: View {
                 AddHoldingView(defaultAccount: account == "Crypto" ? "Stocks GIA" : account, cryptoOnly: account == "Crypto")
             }
             .sheet(isPresented: $showingAddCashISA) { CashAccountFormView(defaultAccountType: "Cash ISA") }
+            .sheet(isPresented: $showingAddLifetimeHolding) { AddHoldingView(defaultAccount: "Lifetime ISA") }
+            .sheet(isPresented: $showingAddLifetimeCash) { CashAccountFormView(defaultAccountType: "Lifetime ISA") }
             .sheet(isPresented: $showingImport) { Trading212ImportView(accountType: accountType) }
             .sheet(isPresented: $showingDividendCalendar) {
                 DividendCalendarView(holdings: filtered.filter { $0.assetType != "Managed funds" })
@@ -2128,6 +2136,7 @@ private struct AddHoldingView: View {
                         Picker("Account", selection: $account) {
                             Text("Stocks GIA").tag("Stocks GIA")
                             Text("Stocks ISA").tag("Stocks ISA")
+                            Text("Lifetime ISA").tag("Lifetime ISA")
                         }
                     }
                     TextField(cryptoOnly ? "Exchange / wallet" : "Brokerage", text: $platformName)
@@ -2219,7 +2228,7 @@ private struct CashTabView: View {
     private var folderSortSelection: Binding<CashFolderSort> {
         Binding(get: { folderSort }, set: { folderSort = $0 })
     }
-    private var total: Double { accounts.filter { $0.accountType != "Cash ISA" }.reduce(0) { $0 + $1.netBalance } }
+    private var total: Double { accounts.filter { !["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance } }
     private var taxYearStart: Date {
         let calendar = Calendar.current
         let now = calendar.startOfDay(for: .now)
@@ -2282,7 +2291,7 @@ private struct CashTabView: View {
         interestPayments.filter { $0.date >= taxYearStart && $0.date < Calendar.current.date(byAdding: .day, value: 1, to: taxYearEnd)! }.reduce(0) { $0 + $1.amount }
     }
     private func projectedTaxYearInterest(for account: CashAccount) -> Double {
-        guard !account.isDebt, account.accountType != "Premium Bonds", account.accountType != "Cash ISA", let rate = account.interestRate, rate > 0, account.balance > 0 else { return 0 }
+        guard !account.isDebt, account.accountType != "Premium Bonds", !["Cash ISA", "Lifetime ISA"].contains(account.accountType), let rate = account.interestRate, rate > 0, account.balance > 0 else { return 0 }
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
         let end = calendar.startOfDay(for: taxYearEnd)
@@ -2320,11 +2329,11 @@ private struct CashTabView: View {
             ("Current accounts", ["Current account"])
         ]
         let grouped = folders.compactMap { title, types -> (title: String, accounts: [CashAccount])? in
-            let matches = accounts.filter { types.contains($0.accountType) && $0.accountType != "Cash ISA" }
+            let matches = accounts.filter { types.contains($0.accountType) && !["Cash ISA", "Lifetime ISA"].contains($0.accountType) }
             return matches.isEmpty ? nil : (title, matches)
         }
         let knownTypes = Set(folders.flatMap(\.1))
-        let other = accounts.filter { !knownTypes.contains($0.accountType) && $0.accountType != "Cash ISA" }
+        let other = accounts.filter { !knownTypes.contains($0.accountType) && !["Cash ISA", "Lifetime ISA"].contains($0.accountType) }
         return grouped + (other.isEmpty ? [] : [("Other accounts", other)])
     }
     private func folderInterestRate(_ folder: (title: String, accounts: [CashAccount])) -> Double {
@@ -2363,7 +2372,7 @@ private struct CashTabView: View {
                             PrivacyText(value: "Plus estimated Premium Bonds prize value: \(projectedPremiumBondsPrizes.formatted(.currency(code: "GBP")))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        Text("Rates are treated as AER and converted to an effective monthly rate. Monthly projects full monthly periods; At maturity projects through the maturity date. Regular-saver deposits are assumed to be made at month-end. Premium Bonds are shown separately as an expected prize estimate, not guaranteed interest. Debt is excluded.")
+                        Text("Rates are treated as AER and converted to an effective monthly rate. Monthly projects full monthly periods; At maturity projects through the maturity date. Regular-saver deposits are assumed to be made on the 1st of each month. Premium Bonds are shown separately as an expected prize estimate, not guaranteed interest. Debt is excluded.")
                             .font(.caption2).foregroundStyle(.secondary)
                     }.padding(.vertical, 6)
                 }
@@ -2722,7 +2731,7 @@ private struct CashAccountFormView: View {
     @State private var openedDate: Date
     @State private var numberOfDeposits: String
     @State private var interestPaymentDate: Date
-    private let accountTypes = ["Accessible savings", "Fixed savings", "Regular savings", "Cash ISA", "Premium Bonds", "Current account", "Credit card", "Loan", "Overdraft"]
+    private let accountTypes = ["Accessible savings", "Fixed savings", "Regular savings", "Cash ISA", "Lifetime ISA", "Premium Bonds", "Current account", "Credit card", "Loan", "Overdraft"]
 
     init(account: CashAccount? = nil, defaultAccountType: String = "Accessible savings") {
         self.account = account
