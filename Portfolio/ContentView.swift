@@ -1209,7 +1209,7 @@ private struct AddHoldingView: View {
         _category = State(initialValue: holding?.assetType ?? (cryptoOnly ? "Crypto" : "Stocks"))
         _account = State(initialValue: holding?.accountType ?? defaultAccount)
         _platformName = State(initialValue: holding?.platformName ?? "")
-        _units = State(initialValue: holding.map { String($0.units) } ?? "")
+        _units = State(initialValue: holding?.manualValue != nil ? "" : (holding.map { String($0.units) } ?? ""))
         _averagePrice = State(initialValue: holding.map { String($0.averageBuyPrice) } ?? "")
         _currentPrice = State(initialValue: holding.map { String($0.currentPrice) } ?? "")
         _totalValue = State(initialValue: holding?.manualValue.map { String($0) } ?? "")
@@ -1281,8 +1281,8 @@ private struct AddHoldingView: View {
     private func save() {
         let managedTotal = usesTotalValue ? Double(totalValue) : nil
         let quantity = isManagedFund && usesTotalValue ? 0 : (Double(units) ?? 0)
-        let average = isManagedFund ? (Double(averagePrice) ?? 0) : (Double(averagePrice) ?? 0)
         let price = isManagedFund && usesTotalValue ? 0 : (Double(currentPrice) ?? 0)
+        let average = isManagedFund ? (Double(averagePrice) ?? price) : (Double(averagePrice) ?? 0)
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanSymbol = isManagedFund ? "" : symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let cleanPlatform = platformName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : platformName.trimmingCharacters(in: .whitespacesAndNewlines)
