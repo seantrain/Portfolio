@@ -950,6 +950,7 @@ private struct SettingsView: View {
     @State private var showingDeleteConfirmation = false
     @State private var notificationPermissionGranted = true
     @State private var showingImport = false
+    @State private var showingImportWarning = false
     @State private var exportDocument: PortfolioExportDocument?
     @State private var showingExport = false
     @State private var showingImportError = false
@@ -1033,7 +1034,7 @@ private struct SettingsView: View {
                 }
                 Section("Portfolio data") {
                     Button("Export all data", systemImage: "square.and.arrow.up") { exportPortfolioData() }
-                    Button("Import data", systemImage: "square.and.arrow.down") { showingImport = true }
+                    Button("Import data", systemImage: "square.and.arrow.down") { showingImportWarning = true }
                     Text("Backups include portfolio records and history, but never Keychain keys or secrets. Import replaces the current portfolio data.").font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("Portfolio history") {
@@ -1045,6 +1046,12 @@ private struct SettingsView: View {
             .fileExporter(isPresented: $showingExport, document: exportDocument, contentType: .json, defaultFilename: "Portfolio-Backup") { _ in }
             .fileImporter(isPresented: $showingImport, allowedContentTypes: [.json], allowsMultipleSelection: false) { result in importPortfolioData(result) }
             .alert("Import failed", isPresented: $showingImportError) { Button("OK", role: .cancel) {} } message: { Text("The selected backup could not be imported. No existing data was changed.") }
+            .alert("Replace all existing data?", isPresented: $showingImportWarning) {
+                Button("Cancel", role: .cancel) { }
+                Button("Continue", role: .destructive) { showingImport = true }
+            } message: {
+                Text("Importing this backup will overwrite all existing portfolio data on this phone, including holdings, cash accounts, transactions, payments, assets, pensions and snapshot history. Only the data in the selected backup will remain. Export a backup first if you want to keep your current data.")
+            }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1065,13 +1072,12 @@ private struct SettingsView: View {
             .onChange(of: updateMinute) { _, _ in scheduleUpdateIfEnabled() }
             .onChange(of: maturityDayBefore) { _, _ in Task { await refreshNotifications() } }
             .onChange(of: maturityOnDay) { _, _ in Task { await refreshNotifications() } }
-            .confirmationDialog("Delete all snapshot history?", isPresented: $showingDeleteConfirmation,
-                                titleVisibility: .visible) {
+            .alert("Delete all snapshot history?", isPresented: $showingDeleteConfirmation) {
+                Button("Cancel", role: .cancel) { }
                 Button("Delete snapshot history", role: .destructive) {
                     for snapshot in snapshots { modelContext.delete(snapshot) }
                     try? modelContext.save()
                 }
-                Button("Cancel", role: .cancel) { }
             } message: {
                 Text("This permanently deletes all saved snapshot history. Your holdings and transactions will not be affected.")
             }
