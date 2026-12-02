@@ -125,6 +125,8 @@ final class CashAccount {
     var interestRate: Double?
     var maturityDate: Date?
     var updatedAt: Date
+    var isDebt: Bool { accountType == "Credit card" || accountType == "Loan" }
+    var netBalance: Double { isDebt ? -abs(balance) : balance }
 
     init(name: String, balance: Double, accountType: String = "Accessible savings",
          interestRate: Double? = nil, maturityDate: Date? = nil) {
@@ -177,7 +179,7 @@ struct ContentView: View {
     }
 
     private var investmentValue: Double { holdings.reduce(0) { $0 + $1.marketValue } }
-    private var cashValue: Double { cashAccounts.reduce(0) { $0 + $1.balance } }
+    private var cashValue: Double { cashAccounts.reduce(0) { $0 + $1.netBalance } }
     private var propertyEquity: Double { properties.reduce(0) { $0 + $1.equity } }
     private var totalValue: Double { investmentValue + cashValue + propertyEquity }
 
@@ -314,7 +316,7 @@ struct ContentView: View {
     private func recordSnapshot() {
         let stocks = holdings.filter { $0.assetType != "Crypto" && $0.accountType != "Stocks ISA" }.reduce(0) { $0 + $1.marketValue }
         let isa = holdings.filter { $0.accountType == "Stocks ISA" && $0.assetType != "Crypto" }.reduce(0) { $0 + $1.marketValue }
-        let cash = cashAccounts.reduce(0) { $0 + $1.balance }
+        let cash = cashAccounts.reduce(0) { $0 + $1.netBalance }
         let crypto = holdings.filter { $0.assetType == "Crypto" }.reduce(0) { $0 + $1.marketValue }
         let property = properties.reduce(0) { $0 + $1.equity }
         let total = stocks + isa + cash + crypto + property
@@ -412,7 +414,7 @@ private struct OverviewTabView: View {
     private var stocks: Double { holdings.filter { $0.assetType != "Crypto" && $0.accountType != "Stocks ISA" }.reduce(0) { $0 + $1.marketValue } }
     private var isa: Double { holdings.filter { $0.accountType == "Stocks ISA" && $0.assetType != "Crypto" }.reduce(0) { $0 + $1.marketValue } }
     private var crypto: Double { holdings.filter { $0.assetType == "Crypto" }.reduce(0) { $0 + $1.marketValue } }
-    private var cash: Double { cashAccounts.reduce(0) { $0 + $1.balance } }
+    private var cash: Double { cashAccounts.reduce(0) { $0 + $1.netBalance } }
     private var equity: Double { properties.reduce(0) { $0 + $1.equity } }
     private var historyPoints: [PortfolioHistoryPoint] {
         snapshots.compactMap { point in
@@ -573,14 +575,6 @@ private struct HoldingSectionView: View {
         if account == "Stocks ISA" { return holdings.filter { $0.accountType == "Stocks ISA" && $0.assetType != "Crypto" } }
         return holdings.filter { $0.accountType != "Stocks ISA" && $0.assetType != "Crypto" }
     }
-    private func sortedHoldings(_ holdings: [Holding]) -> [Holding] {
-        switch sort {
-        case .name: return holdings.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        case .value: return holdings.sorted { $0.marketValue > $1.marketValue }
-        case .percentageGain: return holdings.sorted { $0.profitLossPercentage > $1.profitLossPercentage }
-        case .profit: return holdings.sorted { $0.profitLoss > $1.profitLoss }
-        }
-    }
     private var groupedHoldings: [(key: String, value: [Holding])] {
         let groups = Dictionary(grouping: filtered) {
             let label = $0.platformName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -590,7 +584,7 @@ private struct HoldingSectionView: View {
             if $0 == "Unassigned" { return false }
             if $1 == "Unassigned" { return true }
             return $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
-        }.map { ($0, sortedHoldings(groups[$0] ?? [])) }
+        }.map { ($0, (groups[$0] ?? []).sorted { $0.marketValue > $1.marketValue }) }
     }
     private var total: Double { filtered.reduce(0) { $0 + $1.marketValue } }
     private var historyValue: (PortfolioSnapshot) -> Double? {
@@ -613,15 +607,12 @@ private struct HoldingSectionView: View {
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 }
-                Section {
-                    Picker("Sort by", selection: $sort) {
-                        ForEach(HoldingSort.allCases) { option in Text(option.rawValue).tag(option) }
-                    }
-                }
                 ForEach(groupedHoldings, id: \.key) { group in
-                    Section(group.key) {
-                        ForEach(group.value) { holding in
-                            NavigationLink { HoldingDetailView(holding: holding) } label: { HoldingRow(holding: holding) }
+                    Section {
+                        NavigationLink {
+                            BrokerageFolderView(name: group.key, holdings: group.value)
+                        } label: {
+                            BrokerageFolderRow(name: group.key, holdings: group.value)
                         }
                     }
                 }
@@ -662,6 +653,70 @@ private struct HoldingSectionView: View {
         }
     }
 }
+private struct BrokerageFolderRow: View {
+    let name: String
+    let holdings: [Holding]
+    private var value: Double { holdings.reduce(0) { $0 + $1.marketValue } }
+    private var profit: Double { holdings.reduce(0) { $0 + $1.profitLoss } }
+    private var cost: Double { holdings.reduce(0) { $0 + $1.costBasis } }
+    private var returnPercentage: Double { cost > 0 ? profit / cost * 100 : 0 }
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "folder.fill").font(.system(size: 27)).foregroundStyle(Color.accentColor)
+                .frame(width: 42, height: 42)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name).font(.subheadline.weight(.semibold))
+                Text("\(holdings.count) stocks").font(.caption).foregroundStyle(.secondary)
+                Text("Overall profit / loss").font(.caption2).foregroundStyle(.tertiary)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(value, format: .currency(code: "GBP")).font(.subheadline.weight(.semibold))
+                Text(profit, format: .currency(code: "GBP"))
+                    .font(.caption.weight(.medium)).foregroundStyle(profit >= 0 ? .green : .red)
+                Text(String(format: "%+.2f%%", returnPercentage))
+                    .font(.caption2).foregroundStyle(profit >= 0 ? .green : .red)
+            }
+        }.padding(.vertical, 5)
+    }
+}
+
+private struct BrokerageFolderView: View {
+    let name: String
+    let holdings: [Holding]
+    private var totalValue: Double { holdings.reduce(0) { $0 + $1.marketValue } }
+    private var totalProfit: Double { holdings.reduce(0) { $0 + $1.profitLoss } }
+    private var totalCost: Double { holdings.reduce(0) { $0 + $1.costBasis } }
+    private var returnPercentage: Double { totalCost > 0 ? totalProfit / totalCost * 100 : 0 }
+    private var sortedHoldings: [Holding] { holdings.sorted { $0.marketValue > $1.marketValue } }
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(totalValue, format: .currency(code: "GBP"))
+                        .font(.system(size: 30, weight: .bold, design: .rounded))
+                    Text("\(holdings.count) stocks · Total value").font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Text(totalProfit, format: .currency(code: "GBP"))
+                        Text(String(format: "%+.2f%%", returnPercentage))
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(totalProfit >= 0 ? .green : .red)
+                    Text("Overall profit / loss").font(.caption).foregroundStyle(.secondary)
+                }.padding(.vertical, 6)
+            }
+            Section("Stocks") {
+                ForEach(sortedHoldings) { holding in
+                    NavigationLink { HoldingDetailView(holding: holding) } label: { HoldingRow(holding: holding) }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle(name)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 private struct HoldingRow: View {
     let holding: Holding
     var body: some View {
@@ -824,7 +879,7 @@ private struct CashTabView: View {
     let snapshots: [PortfolioSnapshot]
     @State private var showingAdd = false
     @State private var sort: CashSort = .value
-    private var total: Double { accounts.reduce(0) { $0 + $1.balance } }
+    private var total: Double { accounts.reduce(0) { $0 + $1.netBalance } }
     private var taxYearEnd: Date {
         let calendar = Calendar.current
         let now = calendar.startOfDay(for: .now)
@@ -834,7 +889,7 @@ private struct CashTabView: View {
         return calendar.date(from: DateComponents(year: endYear, month: 4, day: 5))!
     }
     private func projectedReturn(for account: CashAccount, through endDate: Date) -> Double {
-        guard let rate = account.interestRate, rate > 0, account.balance > 0 else { return 0 }
+        guard !account.isDebt, let rate = account.interestRate, rate > 0, account.balance > 0 else { return 0 }
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
         let cappedEnd = min(endDate, account.maturityDate ?? endDate)
@@ -844,17 +899,17 @@ private struct CashTabView: View {
         return account.balance * rate / 100 * Double(days) / 365
     }
     private var projectedInterest: Double {
-        accounts.filter { $0.accountType != "Premium Bonds" }
+        accounts.filter { !$0.isDebt && $0.accountType != "Premium Bonds" }
             .reduce(0) { $0 + projectedReturn(for: $1, through: taxYearEnd) }
     }
     private var projectedPremiumBondsPrizes: Double {
-        accounts.filter { $0.accountType == "Premium Bonds" }
+        accounts.filter { !$0.isDebt && $0.accountType == "Premium Bonds" }
             .reduce(0) { $0 + projectedReturn(for: $1, through: taxYearEnd) }
     }
     private var sorted: [CashAccount] {
         switch sort {
         case .name: return accounts.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        case .value: return accounts.sorted { $0.balance > $1.balance }
+        case .value: return accounts.sorted { $0.netBalance > $1.netBalance }
         case .interestRate:
             return accounts.sorted { ($0.interestRate ?? -Double.infinity) > ($1.interestRate ?? -Double.infinity) }
         }
@@ -865,7 +920,7 @@ private struct CashTabView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(total, format: .currency(code: "GBP")).font(.system(size: 30, weight: .bold, design: .rounded))
-                        Text("Total cash value").font(.caption).foregroundStyle(.secondary)
+                        Text("Net cash value (after debt)").font(.caption).foregroundStyle(.secondary)
                         Text("Estimated interest to \(taxYearEnd.formatted(date: .abbreviated, time: .omitted))")
                             .font(.caption).foregroundStyle(.secondary).padding(.top, 5)
                         Text(projectedInterest, format: .currency(code: "GBP"))
@@ -874,7 +929,7 @@ private struct CashTabView: View {
                             Text("Plus estimated Premium Bonds prize value: \(projectedPremiumBondsPrizes, format: .currency(code: "GBP"))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        Text("Based on current balances and rates; maturity dates cap interest. Excludes future deposits and withdrawals.")
+                        Text("Debt is deducted from net cash value and excluded from projected interest. Based on current balances and rates; maturity dates cap interest.")
                             .font(.caption2).foregroundStyle(.secondary)
                     }.padding(.vertical, 6)
                 }
@@ -894,12 +949,12 @@ private struct CashTabView: View {
                                     Text(account.name).font(.subheadline.weight(.semibold))
                                     Text(account.accountType).font(.caption).foregroundStyle(.secondary)
                                     HStack(spacing: 8) {
-                                        if let rate = account.interestRate { Text(String(format: "%.2f%% AER", rate)) }
-                                        if account.accountType != "Premium Bonds", account.accountType != "Current account", let maturity = account.maturityDate { Text("Matures \(maturity.formatted(date: .abbreviated, time: .omitted))") }
+                                        if !account.isDebt, let rate = account.interestRate { Text(String(format: "%.2f%% AER", rate)) }
+                                        if !account.isDebt, account.accountType != "Premium Bonds", account.accountType != "Current account", let maturity = account.maturityDate { Text("Matures \(maturity.formatted(date: .abbreviated, time: .omitted))") }
                                     }.font(.caption2).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Text(account.balance, format: .currency(code: "GBP")).font(.subheadline.weight(.semibold))
+                                Text(account.netBalance, format: .currency(code: "GBP")).font(.subheadline.weight(.semibold)).foregroundStyle(account.isDebt ? .red : .primary)
                             }
                         }
                     }
@@ -924,7 +979,7 @@ private struct CashAccountDetailView: View {
         List {
             Section("Account details") {
                 LabeledContent("Type", value: account.accountType)
-                LabeledContent("Current balance", value: account.balance.formatted(.currency(code: "GBP")))
+                LabeledContent(account.isDebt ? "Amount owed" : "Current balance", value: account.netBalance.formatted(.currency(code: "GBP")))
                 if let rate = account.interestRate {
                     LabeledContent("Interest rate", value: rate.formatted(.number.precision(.fractionLength(2))) + "%")
                 }
@@ -952,7 +1007,7 @@ private struct CashAccountFormView: View {
     @State private var interestRate: String
     @State private var hasMaturityDate: Bool
     @State private var maturityDate: Date
-    private let accountTypes = ["Accessible savings", "Fixed savings", "Regular savings", "Premium Bonds", "Current account"]
+    private let accountTypes = ["Accessible savings", "Fixed savings", "Regular savings", "Premium Bonds", "Current account", "Credit card", "Loan"]
 
     init(account: CashAccount? = nil) {
         self.account = account
@@ -971,12 +1026,12 @@ private struct CashAccountFormView: View {
                     Picker("Account type", selection: $accountType) {
                         ForEach(accountTypes, id: \.self) { Text($0).tag($0) }
                     }
-                    TextField("Balance (£)", text: $balance).keyboardType(.decimalPad)
+                    TextField(accountType == "Credit card" || accountType == "Loan" ? "Amount owed (£)" : "Balance (£)", text: $balance).keyboardType(.decimalPad)
                     TextField("Interest rate (% AER)", text: $interestRate).keyboardType(.decimalPad)
                         .onChange(of: accountType) { _, newValue in
                             if newValue == "Current account" || newValue == "Premium Bonds" { hasMaturityDate = false }
                         }
-                    if accountType != "Premium Bonds", accountType != "Current account" {
+                    if !["Premium Bonds", "Current account", "Credit card", "Loan"].contains(accountType) {
                         Toggle("Has a maturity date", isOn: $hasMaturityDate)
                         if hasMaturityDate {
                             DatePicker("Maturity date", selection: $maturityDate, displayedComponents: .date)
@@ -999,14 +1054,14 @@ private struct CashAccountFormView: View {
             account.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
             account.balance = amount
             account.accountType = accountType
-            account.interestRate = interestRate.isEmpty ? nil : Double(interestRate)
-            account.maturityDate = hasMaturityDate && accountType != "Premium Bonds" && accountType != "Current account" ? maturityDate : nil
+            account.interestRate = ["Credit card", "Loan"].contains(accountType) || interestRate.isEmpty ? nil : Double(interestRate)
+            account.maturityDate = hasMaturityDate && !["Premium Bonds", "Current account", "Credit card", "Loan"].contains(accountType) ? maturityDate : nil
             account.updatedAt = .now
         } else {
             modelContext.insert(CashAccount(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
                 balance: amount, accountType: accountType,
-                interestRate: interestRate.isEmpty ? nil : Double(interestRate),
-                maturityDate: hasMaturityDate && accountType != "Premium Bonds" && accountType != "Current account" ? maturityDate : nil))
+                interestRate: ["Credit card", "Loan"].contains(accountType) || interestRate.isEmpty ? nil : Double(interestRate),
+                maturityDate: hasMaturityDate && !["Premium Bonds", "Current account", "Credit card", "Loan"].contains(accountType) ? maturityDate : nil))
         }
         dismiss()
     }
