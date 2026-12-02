@@ -6,6 +6,29 @@ import LocalAuthentication
 import UserNotifications
 
 
+
+private struct PortfolioNumbersHiddenKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var portfolioNumbersHidden: Bool {
+        get { self[PortfolioNumbersHiddenKey.self] }
+        set { self[PortfolioNumbersHiddenKey.self] = newValue }
+    }
+}
+
+private struct PrivacyText: View {
+    @Environment(\.portfolioNumbersHidden) private var numbersHidden
+    let value: String
+
+    var body: some View {
+        Text(numbersHidden ? String(value.map { character in
+            character.unicodeScalars.allSatisfy { CharacterSet.decimalDigits.contains($0) } ? "*" : String(character)
+        }.joined()) : value)
+    }
+}
+
 private enum PortfolioNotificationScheduler {
     static let updateID = "portfolio-update-reminder"
     static func requestPermission() async -> Bool {
@@ -302,21 +325,7 @@ struct ContentView: View {
                     .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
                 bottomNavigationBar
             }
-            .blur(radius: isNumbersHidden ? 12 : 0)
-            if isNumbersHidden {
-                VStack(spacing: 12) {
-                    Image(systemName: "eye.slash.fill").font(.title2)
-                    Text("Portfolio values hidden").font(.headline)
-                    Button(action: authenticateNumbers) {
-                        Label("Unlock with Face ID or passcode", systemImage: "faceid")
-                            .font(.headline).padding(.horizontal, 18).padding(.vertical, 12)
-                            .background(Color.accentColor, in: Capsule()).foregroundStyle(.white)
-                    }
-                    .disabled(isUnlockingNumbers)
-                }
-                .padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
-                .zIndex(5)
-            }
+            .environment(\.portfolioNumbersHidden, isNumbersHidden)
             if appLockEnabled && isLocked {
                 PortfolioLockView(onUnlock: authenticate).transition(.opacity).zIndex(10)
             }
@@ -398,7 +407,8 @@ struct ContentView: View {
         case .overview:
             OverviewTabView(holdings: holdings, cashAccounts: cashAccounts, properties: properties,
                             snapshots: snapshots, totalValue: totalValue, pensionValue: pensionValue, isRefreshing: isRefreshing,
-                            isNumbersHidden: $isNumbersHidden, refreshAction: { await refreshPrices(force: true) }, onShowPension: { selectedTab = .pension })
+                            isNumbersHidden: $isNumbersHidden, onUnlockNumbers: authenticateNumbers,
+                            refreshAction: { await refreshPrices(force: true) }, onShowPension: { selectedTab = .pension })
         case .stocks:
             HoldingSectionView(title: tab.rawValue, account: "Stocks GIA", holdings: holdings,
                                snapshots: snapshots, allowImport: true, accountType: "Stocks GIA",
@@ -573,6 +583,7 @@ private struct OverviewTabView: View {
     let pensionValue: Double
     let isRefreshing: Bool
     @Binding var isNumbersHidden: Bool
+    let onUnlockNumbers: () -> Void
     let refreshAction: () async -> Void
     let onShowPension: () -> Void
     @State private var showingSettings = false
@@ -608,7 +619,7 @@ private struct OverviewTabView: View {
                         Button {
                             isNumbersHidden = true
                         } label: {
-                            Text(totalValue, format: .currency(code: "GBP"))
+                            PrivacyText(value: totalValue.formatted(.currency(code: "GBP")))
                                 .font(.system(size: 38, weight: .bold, design: .rounded)).minimumScaleFactor(0.65).lineLimit(1)
                         }
                         .buttonStyle(.plain)
@@ -619,7 +630,7 @@ private struct OverviewTabView: View {
                     .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
                     VStack(alignment: .leading, spacing: 8) {
                         Text("LIQUID ASSETS").font(.caption.weight(.bold)).tracking(1.1).foregroundStyle(.secondary)
-                        Text(stocks + isa + cash + crypto, format: .currency(code: "GBP"))
+                        PrivacyText(value: (stocks + isa + cash + crypto).formatted(.currency(code: "GBP")))
                             .font(.system(size: 30, weight: .bold, design: .rounded)).minimumScaleFactor(0.65).lineLimit(1)
                         Text("Stocks · GIA, Stocks ISA, cash and crypto").font(.caption).foregroundStyle(.secondary)
                     }
@@ -663,8 +674,8 @@ private struct OverviewTabView: View {
             HStack {
                 Label(title, systemImage: icon).font(.subheadline)
                 Spacer()
-                Text(value, format: .currency(code: "GBP")).font(.subheadline.weight(.semibold))
-                Text(total > 0 ? "\(value / total * 100, specifier: "%.1f")%" : "0%")
+                PrivacyText(value: value.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
+                PrivacyText(value: total > 0 ? String(format: "%.1f%%", value / total * 100) : "0%")
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 48, alignment: .trailing)
             }
             GeometryReader { proxy in
@@ -688,7 +699,7 @@ private struct PensionTabView: View {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(value, format: .currency(code: "GBP"))
+                        PrivacyText(value: value.formatted(.currency(code: "GBP")))
                             .font(.system(size: 32, weight: .bold, design: .rounded))
                         Text("Total pension value").font(.caption).foregroundStyle(.secondary)
                     }.padding(.vertical, 6)
@@ -975,16 +986,16 @@ private struct HoldingSectionView: View {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(total, format: .currency(code: "GBP")).font(.system(size: 30, weight: .bold, design: .rounded))
-                        Text("\(filtered.count) holdings").font(.caption).foregroundStyle(.secondary)
+                        PrivacyText(value: total.formatted(.currency(code: "GBP"))).font(.system(size: 30, weight: .bold, design: .rounded))
+                        PrivacyText(value: "\(filtered.count) holdings").font(.caption).foregroundStyle(.secondary)
                         if account != "Crypto" {
                             HStack(spacing: 16) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(recentDividendTotal, format: .currency(code: "GBP")).font(.subheadline.weight(.semibold))
+                                    PrivacyText(value: recentDividendTotal.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
                                     Text("Dividends · last 12 months").font(.caption2).foregroundStyle(.secondary)
                                 }
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(allTimeDividendTotal, format: .currency(code: "GBP")).font(.subheadline.weight(.semibold))
+                                    PrivacyText(value: allTimeDividendTotal.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
                                     Text("All-time dividends").font(.caption2).foregroundStyle(.secondary)
                                 }
                             }.padding(.top, 4)
@@ -1062,15 +1073,15 @@ private struct BrokerageFolderRow: View {
                 .frame(width: 42, height: 42)
             VStack(alignment: .leading, spacing: 4) {
                 Text(name).font(.subheadline.weight(.semibold))
-                Text("\(holdings.count) stocks").font(.caption).foregroundStyle(.secondary)
+                PrivacyText(value: "\(holdings.count) stocks").font(.caption).foregroundStyle(.secondary)
                 Text("Overall profit / loss").font(.caption2).foregroundStyle(.tertiary)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 4) {
-                Text(value, format: .currency(code: "GBP")).font(.subheadline.weight(.semibold))
-                Text(profit, format: .currency(code: "GBP"))
+                PrivacyText(value: value.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
+                PrivacyText(value: profit.formatted(.currency(code: "GBP")))
                     .font(.caption.weight(.medium)).foregroundStyle(profit >= 0 ? .green : .red)
-                Text(String(format: "%+.2f%%", returnPercentage))
+                PrivacyText(value: String(format: "%+.2f%%", returnPercentage))
                     .font(.caption2).foregroundStyle(profit >= 0 ? .green : .red)
             }
         }.padding(.vertical, 5)
@@ -1090,12 +1101,12 @@ private struct BrokerageFolderView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(totalValue, format: .currency(code: "GBP"))
+                    PrivacyText(value: totalValue.formatted(.currency(code: "GBP")))
                         .font(.system(size: 30, weight: .bold, design: .rounded))
                     Text("\(holdings.count) stocks · Total value").font(.caption).foregroundStyle(.secondary)
                     HStack {
-                        Text(totalProfit, format: .currency(code: "GBP"))
-                        Text(String(format: "%+.2f%%", returnPercentage))
+                        PrivacyText(value: totalProfit.formatted(.currency(code: "GBP")))
+                        PrivacyText(value: String(format: "%+.2f%%", returnPercentage))
                     }
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(totalProfit >= 0 ? .green : .red)
@@ -1133,14 +1144,14 @@ private struct HoldingRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(holding.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                 Text(holding.assetType == "Managed funds" ? "Managed fund" : "\(holding.symbol) · \(holding.assetType)").font(.caption).foregroundStyle(.secondary)
-                if holding.units > 0 { Text("\(holding.units.formatted()) units").font(.caption2).foregroundStyle(.tertiary) }
+                if holding.units > 0 { PrivacyText(value: "\(holding.units.formatted()) units").font(.caption2).foregroundStyle(.tertiary) }
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 4) {
-                Text(holding.marketValue, format: .currency(code: "GBP")).font(.subheadline.weight(.semibold))
-                Text(holding.profitLoss, format: .currency(code: "GBP"))
+                PrivacyText(value: holding.marketValue.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
+                PrivacyText(value: holding.profitLoss.formatted(.currency(code: "GBP")))
                     .font(.caption.weight(.medium)).foregroundStyle(holding.profitLoss >= 0 ? .green : .red)
-                Text("\(holding.profitLossPercentage, specifier: "%.2f")%")
+                PrivacyText(value: String(format: "%.2f%%", holding.profitLossPercentage))
                     .font(.caption2).foregroundStyle(holding.profitLoss >= 0 ? .green : .red)
             }
         }.padding(.vertical, 5)
@@ -1186,7 +1197,7 @@ private struct HoldingDetailView: View {
                         HStack {
                             Text(dividend.paymentDate.formatted(date: .abbreviated, time: .omitted))
                             Spacer()
-                            Text(dividend.amount, format: .currency(code: "GBP")).fontWeight(.semibold)
+                            PrivacyText(value: dividend.amount.formatted(.currency(code: "GBP"))).fontWeight(.semibold)
                         }
                     }
                     .onDelete { offsets in for index in offsets { modelContext.delete(dividends[index]) } }
@@ -1447,14 +1458,14 @@ private struct CashTabView: View {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(total, format: .currency(code: "GBP")).font(.system(size: 30, weight: .bold, design: .rounded))
+                        PrivacyText(value: total.formatted(.currency(code: "GBP"))).font(.system(size: 30, weight: .bold, design: .rounded))
                         Text("Net cash value (after debt)").font(.caption).foregroundStyle(.secondary)
                         Text("Estimated savings interest to \(taxYearEnd.formatted(date: .long, time: .omitted))")
                             .font(.caption).foregroundStyle(.secondary).padding(.top, 5)
-                        Text(projectedInterest, format: .currency(code: "GBP"))
+                        PrivacyText(value: projectedInterest.formatted(.currency(code: "GBP")))
                             .font(.title3.weight(.semibold)).foregroundStyle(.green)
                         if projectedPremiumBondsPrizes > 0 {
-                            Text("Plus estimated Premium Bonds prize value: \(projectedPremiumBondsPrizes, format: .currency(code: "GBP"))")
+                            PrivacyText(value: "Plus estimated Premium Bonds prize value: \(projectedPremiumBondsPrizes.formatted(.currency(code: "GBP")))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Text("Rates are treated as AER and converted to an effective monthly rate. Monthly projects full monthly periods; At maturity projects through the maturity date. Regular-saver deposits are assumed to be made at month-end. Premium Bonds are shown separately as an expected prize estimate, not guaranteed interest. Debt is excluded.")
@@ -1483,11 +1494,11 @@ private struct CashTabView: View {
                                 }
                                 Spacer()
                                 VStack(alignment: .trailing, spacing: 3) {
-                                    Text(account.netBalance, format: .currency(code: "GBP"))
+                                    PrivacyText(value: account.netBalance.formatted(.currency(code: "GBP")))
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(account.isDebt ? .red : .primary)
                                     if !account.isDebt, let rate = account.interestRate, rate > 0 {
-                                        Text("\(account.accountType == "Premium Bonds" ? "Est. prizes:" : "Est. interest:") \(account.accountType == "Premium Bonds" ? projectedPremiumBondsPrize(for: account, through: taxYearEnd) : projectedReturn(for: account, through: taxYearEnd), format: .currency(code: "GBP"))")
+                                        PrivacyText(value: "\(account.accountType == "Premium Bonds" ? "Est. prizes:" : "Est. interest:") \((account.accountType == "Premium Bonds" ? projectedPremiumBondsPrize(for: account, through: taxYearEnd) : projectedReturn(for: account, through: taxYearEnd)).formatted(.currency(code: "GBP")))")
                                             .font(.caption2).foregroundStyle(.green)
                                     }
                                 }
@@ -1606,7 +1617,7 @@ private struct CashAccountDetailView: View {
                             HStack {
                                 Text(record.month.formatted(.dateTime.month(.abbreviated).year()))
                                 Spacer()
-                                Text(record.actualPrize, format: .currency(code: "GBP")).fontWeight(.semibold)
+                                PrivacyText(value: record.actualPrize.formatted(.currency(code: "GBP"))).fontWeight(.semibold)
                             }
                             HStack {
                                 Text("Expected \(record.expectedPrize, format: .currency(code: "GBP"))")
@@ -1757,12 +1768,12 @@ private struct PropertyTabView: View {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(totalEquity, format: .currency(code: "GBP")).font(.system(size: 30, weight: .bold, design: .rounded))
+                        PrivacyText(value: totalEquity.formatted(.currency(code: "GBP"))).font(.system(size: 30, weight: .bold, design: .rounded))
                         Text("Net property and valuables value").font(.caption).foregroundStyle(.secondary)
                         HStack {
-                            Text("Property value: \(totalValue, format: .currency(code: "GBP"))")
+                            PrivacyText(value: "Property value: \(totalValue.formatted(.currency(code: "GBP")))")
                             Spacer()
-                            Text("Debt: \(totalDebt, format: .currency(code: "GBP"))")
+                            PrivacyText(value: "Debt: \(totalDebt.formatted(.currency(code: "GBP")))")
                         }.font(.caption).foregroundStyle(.secondary)
                     }.padding(.vertical, 6)
                 }
@@ -1785,7 +1796,7 @@ private struct PropertyTabView: View {
                                 HStack {
                                     Text(property.name).font(.subheadline.weight(.semibold))
                                     Spacer()
-                                    Text(property.equity, format: .currency(code: "GBP")).font(.subheadline.weight(.semibold))
+                                    PrivacyText(value: property.equity.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
                                 }
                                 Text(property.category == "Property"
                                     ? "Property · Value \(property.currentValue, format: .currency(code: "GBP")) · Debt \(property.mortgageBalance, format: .currency(code: "GBP"))"
