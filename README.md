@@ -50,13 +50,6 @@ A local-first iOS app for tracking investments, savings, property, pensions and 
 - The widget respects the app's privacy-lock setting.
 - No account is required to use the app.
 
-## Screenshots
-
-The iOS build workflow captures a screenshot of the app running in the iPhone simulator and publishes it as a **Portfolio-screenshots** artifact.
-
-1. Open the [latest iOS build](https://github.com/seantrain/Portfolio/actions/workflows/ios-build.yml).
-2. Select the latest successful run.
-3. Download **Portfolio-screenshots** from the Artifacts section to view the simulator screenshot.
 
 ## Development
 
@@ -65,7 +58,7 @@ The iOS build workflow captures a screenshot of the app running in the iPhone si
 3. Select the `Portfolio` scheme and an iOS simulator or connected iPhone.
 4. Build and run the app.
 
-GitHub Actions builds the app for the iOS Simulator and physical iPhones, and publishes an unsigned IPA artifact for sideloading.
+GitHub Actions builds the app for physical iPhones and publishes an unsigned IPA artifact for sideloading.
 
 ## Trading 212 import
 
