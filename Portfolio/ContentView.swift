@@ -3007,12 +3007,10 @@ private struct PropertyDetailView: View {
                     }
                 }
             }
-            if ["Property", "Vehicle"].contains(property.category) {
+            if !numbersHidden && ["Property", "Vehicle"].contains(property.category) {
                 Section(property.category == "Property" ? "Payment history" : "Vehicle payment history") {
-                    if !numbersHidden {
-                        Button { showingAddPayment = true } label: {
-                            Label(property.category == "Property" ? "Add payment" : "Add vehicle payment", systemImage: "plus")
-                        }
+                    Button { showingAddPayment = true } label: {
+                        Label(property.category == "Property" ? "Add payment" : "Add vehicle payment", systemImage: "plus")
                     }
                     if assetPayments.isEmpty {
                         Text("No payments recorded yet.").font(.footnote).foregroundStyle(.secondary)
