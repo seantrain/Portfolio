@@ -1321,67 +1321,193 @@ private struct DividendCalendarItem: Identifiable {
     var id: String { "\(symbol)|\(kind)|\(Int(date.timeIntervalSince1970))" }
 }
 
-private struct DividendCalendarMonth: Identifiable {
-    let month: Date
-    let events: [DividendCalendarItem]
-    var id: Date { month }
-}
-
 private struct DividendCalendarView: View {
     @Environment(\.dismiss) private var dismiss
     let holdings: [Holding]
     @State private var items: [DividendCalendarItem] = []
     @State private var isLoading = true
     @State private var failedSymbols: [String] = []
+    @State private var displayedMonth = Calendar.current.dateInterval(of: .month, for: .now)?.start ?? .now
+    @State private var selectedDate = Calendar.current.startOfDay(for: .now)
 
-    private var groupedItems: [DividendCalendarMonth] {
-        let calendar = Calendar.current
-        let groups = Dictionary(grouping: items) { calendar.date(from: calendar.dateComponents([.year, .month], from: $0.date)) ?? $0.date }
-        return groups.keys.sorted().map { month in
-            DividendCalendarMonth(month: month, events: (groups[month] ?? []).sorted { $0.date < $1.date })
+    private let calendar = Calendar.current
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
+
+    private var monthDates: [Date] {
+        guard let range = calendar.range(of: .day, in: .month, for: displayedMonth),
+              let monthStart = calendar.dateInterval(of: .month, for: displayedMonth)?.start else { return [] }
+        return range.compactMap { day in calendar.date(byAdding: .day, value: day - 1, to: monthStart) }
+    }
+
+    private var weekdaySymbols: [String] {
+        let symbols = calendar.veryShortStandaloneWeekdaySymbols
+        let offset = max(0, min(symbols.count - 1, calendar.firstWeekday - 1))
+        return Array(symbols[offset...] + symbols[..<offset])
+    }
+
+    private var leadingBlankDays: Int {
+        guard let first = monthDates.first else { return 0 }
+        return (calendar.component(.weekday, from: first) - calendar.firstWeekday + 7) % 7
+    }
+
+    private var selectedEvents: [DividendCalendarItem] {
+        items.filter { calendar.isDate($0.date, inSameDayAs: selectedDate) }
+            .sorted { $0.kind == "Ex-dividend" && $1.kind != "Ex-dividend" }
+    }
+
+    private func events(on date: Date) -> [DividendCalendarItem] {
+        items.filter { calendar.isDate($0.date, inSameDayAs: date) }
+    }
+
+    private func moveMonth(by amount: Int) {
+        guard let next = calendar.date(byAdding: .month, value: amount, to: displayedMonth) else { return }
+        displayedMonth = next
+        if !calendar.isDate(selectedDate, equalTo: next, toGranularity: .month) {
+            selectedDate = calendar.startOfDay(for: next)
         }
+    }
+
+    private func dayBackground(for date: Date) -> Color {
+        let dayEvents = events(on: date)
+        let hasExDate = dayEvents.contains { $0.kind == "Ex-dividend" }
+        let hasPayment = dayEvents.contains { $0.kind == "Payment" }
+        if hasExDate { return Color.yellow.opacity(0.28) }
+        if hasPayment { return Color.green.opacity(0.24) }
+        return Color.clear
     }
 
     var body: some View {
         NavigationStack {
-            List {
-                if isLoading {
-                    HStack { Spacer(); ProgressView("Checking Yahoo Finance…"); Spacer() }
-                } else if items.isEmpty {
-                    ContentUnavailableView(
-                        "No upcoming dividend dates",
-                        systemImage: "calendar",
-                        description: Text(failedSymbols.isEmpty
-                            ? "Yahoo Finance has not announced upcoming ex-dividend or payment dates for these holdings."
-                            : "No dates were returned. Some Yahoo Finance calendar requests could not be completed.")
-                    )
-                } else {
-                    ForEach(groupedItems) { group in
-                        Section(group.month.formatted(.dateTime.month(.wide).year())) {
-                            ForEach(group.events) { event in
-                                HStack(spacing: 12) {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(event.holdingName).font(.subheadline.weight(.semibold))
-                                        Text(event.symbol).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    VStack(alignment: .trailing, spacing: 3) {
-                                        Text(event.date.formatted(date: .abbreviated, time: .omitted))
-                                            .font(.subheadline.weight(.semibold))
-                                        Text(event.kind).font(.caption).foregroundStyle(.secondary)
-                                    }
+            ScrollView {
+                VStack(spacing: 18) {
+                    if isLoading {
+                        ProgressView("Checking Yahoo Finance…")
+                            .frame(maxWidth: .infinity, minHeight: 220)
+                    } else if items.isEmpty {
+                        ContentUnavailableView(
+                            "No upcoming dividend dates",
+                            systemImage: "calendar",
+                            description: Text(failedSymbols.isEmpty
+                                ? "Yahoo Finance has not announced upcoming ex-dividend or payment dates for these holdings."
+                                : "No dates were returned. Some Yahoo Finance calendar requests could not be completed.")
+                        )
+                        .frame(minHeight: 220)
+                    } else {
+                        VStack(spacing: 14) {
+                            HStack {
+                                Button { moveMonth(by: -1) } label: {
+                                    Image(systemName: "chevron.left").font(.headline).frame(width: 40, height: 40)
                                 }
-                                .padding(.vertical, 3)
+                                .accessibilityLabel("Previous month")
+                                Spacer()
+                                Text(displayedMonth.formatted(.dateTime.month(.wide).year()))
+                                    .font(.headline)
+                                Spacer()
+                                Button { moveMonth(by: 1) } label: {
+                                    Image(systemName: "chevron.right").font(.headline).frame(width: 40, height: 40)
+                                }
+                                .accessibilityLabel("Next month")
+                            }
+
+                            LazyVGrid(columns: columns, spacing: 8) {
+                                ForEach(0..<weekdaySymbols.count, id: \.self) { index in
+                                    Text(weekdaySymbols[index])
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity)
+                                }
+                                ForEach(0..<leadingBlankDays, id: \.self) { _ in
+                                    Color.clear.frame(height: 48)
+                                }
+                                ForEach(monthDates, id: \.self) { date in
+                                    let dayEvents = events(on: date)
+                                    let hasExDate = dayEvents.contains { $0.kind == "Ex-dividend" }
+                                    let hasPayment = dayEvents.contains { $0.kind == "Payment" }
+                                    let isSelected = calendar.isDate(date, inSameDayAs: selectedDate)
+                                    Button {
+                                        selectedDate = calendar.startOfDay(for: date)
+                                    } label: {
+                                        VStack(spacing: 2) {
+                                            Text(date.formatted(.dateTime.day()))
+                                                .font(.subheadline.weight(isSelected ? .bold : .medium))
+                                            if hasPayment {
+                                                Image(systemName: "sterlingsign.circle.fill")
+                                                    .font(.system(size: 11, weight: .semibold))
+                                                    .foregroundStyle(hasExDate ? .green : .green)
+                                            } else if hasExDate {
+                                                Circle().fill(Color.yellow).frame(width: 6, height: 6)
+                                            } else {
+                                                Color.clear.frame(height: 11)
+                                            }
+                                        }
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 48)
+                                        .background(dayBackground(for: date), in: RoundedRectangle(cornerRadius: 10))
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 10)
+                                                .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(date.formatted(date: .complete, time: .omitted) +
+                                        (hasExDate ? ", ex-dividend" : "") +
+                                        (hasPayment ? ", payment" : ""))
+                                }
+                            }
+
+                            HStack(spacing: 16) {
+                                Label("Ex-dividend", systemImage: "circle.fill")
+                                    .foregroundStyle(.yellow)
+                                Label("Payment", systemImage: "sterlingsign.circle.fill")
+                                    .foregroundStyle(.green)
+                            }
+                            .font(.caption)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding()
+                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(selectedDate.formatted(date: .complete, time: .omitted))
+                                .font(.headline)
+                            if selectedEvents.isEmpty {
+                                Text("No dividend events on this date.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.vertical, 8)
+                            } else {
+                                ForEach(selectedEvents) { event in
+                                    HStack(spacing: 12) {
+                                        Image(systemName: event.kind == "Payment" ? "sterlingsign.circle.fill" : "calendar")
+                                            .font(.title3)
+                                            .foregroundStyle(event.kind == "Payment" ? .green : .yellow)
+                                            .frame(width: 28)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(event.holdingName).font(.subheadline.weight(.semibold))
+                                            Text(event.symbol).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Text(event.kind)
+                                            .font(.caption.weight(.medium))
+                                            .foregroundStyle(event.kind == "Payment" ? .green : .orange)
+                                    }
+                                    .padding(.vertical, 4)
+                                }
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
                     }
-                }
-                if !failedSymbols.isEmpty && !items.isEmpty {
-                    Section {
+
+                    if !failedSymbols.isEmpty {
                         Text("Dates unavailable for: " + failedSymbols.joined(separator: ", "))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
+                .padding()
             }
             .navigationTitle("Dividend Calendar")
             .navigationBarTitleDisplayMode(.inline)
