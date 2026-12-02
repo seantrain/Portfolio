@@ -473,9 +473,10 @@ struct Trading212ImportView: View {
             let rows = try Trading212CSV.rows(from: csvText)
             let events = rows.compactMap { makeCSVEvent($0) }
             guard !events.isEmpty else { throw Trading212ImportError.invalidCSV }
-            let result = try importEvents(events, source: "Trading212 CSV")
             let holdingCount = rebuildCSVHoldings(from: events)
-            statusMessage = "CSV import complete. \(holdingCount) positions reconstructed from exported trades. " + result.summary + " For accurate positions, export the full available history."
+            let replacementSymbols = transactionSymbols(for: events, source: "Trading212 CSV")
+            let result = try importEvents(events, source: "Trading212 CSV", replacingSymbols: replacementSymbols)
+            statusMessage = "CSV import complete. \(holdingCount) positions reconstructed from exported trades. " + result.summary + " Existing Trading 212 transaction history for these holdings was replaced. For accurate positions, export the full available history."
         } catch {
             statusMessage = error.localizedDescription
         }
@@ -503,7 +504,8 @@ struct Trading212ImportView: View {
             events += payload.orders.compactMap { makeAPIEvent($0, forcedType: nil) }
             events += payload.dividends.compactMap { makeAPIEvent($0, forcedType: "Dividend") }
             events += payload.cashTransactions.compactMap { makeAPIEvent($0, forcedType: nil) }
-            let result = try importEvents(events, source: apiSource + " API")
+            let replacementSymbols = transactionSymbols(for: events, source: apiSource)
+            let result = try importEvents(events, source: apiSource + " API", replacingSymbols: replacementSymbols)
             let dividendCount = syncAPIDividends(payload.dividends)
             let cashDetails = payload.summary["cash"] as? [String: Any] ?? [:]
             let cash = numeric(cashDetails, keys: ["availableToTrade"]) +
@@ -617,19 +619,37 @@ struct Trading212ImportView: View {
     }
 
     @MainActor
-    private func importEvents(_ events: [ImportedEvent], source: String) throws -> Trading212ImportResult {
+    private func transactionSymbols(for events: [ImportedEvent], source: String) -> Set<String> {
+        let holdings = (try? modelContext.fetch(FetchDescriptor<Holding>())) ?? []
+        var symbols = Set(events.map { $0.symbol.isEmpty ? "T212-CASH" : $0.symbol })
+        for holding in holdings where holding.externalSource == source &&
+            (holding.accountType ?? "Stocks GIA") == accountType && holding.assetType != "Cash" {
+            symbols.insert(holding.symbol)
+        }
+        return symbols
+    }
+
+    @MainActor
+    private func importEvents(_ events: [ImportedEvent], source: String,
+                              replacingSymbols: Set<String>) throws -> Trading212ImportResult {
         let existing = try modelContext.fetch(FetchDescriptor<PortfolioTransaction>())
-        let existingIDs = Set(existing.compactMap { $0.importID })
-        var seen = existingIDs
+        // Replace only previously imported Trading 212 rows for this account's holdings.
+        // User-created transactions and transactions belonging to other accounts remain untouched.
+        for transaction in existing where
+            replacingSymbols.contains(transaction.holdingSymbol) &&
+            transaction.importSource?.contains("Trading212") == true {
+            modelContext.delete(transaction)
+        }
+
+        var seenIDs = Set<String>()
         var result = Trading212ImportResult()
         for event in events {
             guard !event.id.isEmpty else { result.ignored += 1; continue }
-            if seen.contains(event.id) {
+            let scopedImportID = source + ":" + event.id
+            guard seenIDs.insert(scopedImportID).inserted else {
                 result.duplicates += 1
                 continue
             }
-            seen.insert(event.id)
-            let scopedImportID = source == "Trading212 API" ? event.id : source + ":" + event.id
             modelContext.insert(PortfolioTransaction(
                 holdingSymbol: event.symbol.isEmpty ? "T212-CASH" : event.symbol,
                 holdingName: event.name.isEmpty ? "Trading 212 account" : event.name,
