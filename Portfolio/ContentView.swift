@@ -969,8 +969,34 @@ private struct HoldingSectionView: View {
     @State private var showingAdd = false
     @State private var showingImport = false
     @State private var showingDividendCalendar = false
-    @State private var sort: HoldingSort = .name
+    @AppStorage("portfolio.sort.holdings.stocksGIA") private var stocksGIASortRawValue = HoldingSort.name.rawValue
+    @AppStorage("portfolio.sort.holdings.stocksISA") private var stocksISASortRawValue = HoldingSort.name.rawValue
+    @AppStorage("portfolio.sort.holdings.crypto") private var cryptoSortRawValue = HoldingSort.name.rawValue
     @Query private var allDividends: [DividendPayment]
+
+    private var sortRawValue: String {
+        get {
+            switch account {
+            case "Stocks ISA": return stocksISASortRawValue
+            case "Crypto": return cryptoSortRawValue
+            default: return stocksGIASortRawValue
+            }
+        }
+        nonmutating set {
+            switch account {
+            case "Stocks ISA": stocksISASortRawValue = newValue
+            case "Crypto": cryptoSortRawValue = newValue
+            default: stocksGIASortRawValue = newValue
+            }
+        }
+    }
+    private var sort: HoldingSort {
+        get { HoldingSort(rawValue: sortRawValue) ?? .name }
+        nonmutating set { sortRawValue = newValue.rawValue }
+    }
+    private var sortSelection: Binding<HoldingSort> {
+        Binding(get: { sort }, set: { sort = $0 })
+    }
     private var sectionDividends: [DividendPayment] {
         allDividends.filter { $0.accountType == accountType }
     }
@@ -1052,7 +1078,7 @@ private struct HoldingSectionView: View {
                 }
                 if groupedHoldings.count > 1 {
                     Section {
-                        Picker(account == "Crypto" ? "Sort Exchange" : "Sort Brokerage", selection: $sort) {
+                        Picker(account == "Crypto" ? "Sort Exchange" : "Sort Brokerage", selection: sortSelection) {
                             ForEach(HoldingSort.allCases) { option in Text(option.rawValue).tag(option) }
                         }
                     }
@@ -1107,6 +1133,23 @@ private struct HoldingSectionView: View {
         }
     }
 }
+private enum PortfolioFolderIcon {
+    static func symbol(for folderName: String) -> String {
+        let name = folderName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if name.contains("property") || name.contains("house") || name.contains("home") { return "house.fill" }
+        if name.contains("vehicle") || name.contains("car") || name.contains("motorbike") { return "car.fill" }
+        if name.contains("jewellery") || name.contains("jewelry") || name.contains("watch") { return "diamond.fill" }
+        if name.contains("debt") || name.contains("loan") || name.contains("credit") || name.contains("overdraft") { return "creditcard.fill" }
+        if name.contains("regular saver") || name.contains("regular saving") { return "calendar.badge.clock" }
+        if name.contains("accessible saver") || name.contains("accessible saving") { return "wallet.pass.fill" }
+        if name.contains("fixed saver") || name.contains("fixed saving") { return "lock.fill" }
+        if name.contains("premium bond") { return "ticket.fill" }
+        if name.contains("current account") || name.contains("cash") { return "banknote.fill" }
+        if name.contains("other") || name.contains("miscellaneous") { return "shippingbox.fill" }
+        return "folder.fill"
+    }
+}
+
 private struct BrokerageFolderRow: View {
     @Environment(\.portfolioNumbersHidden) private var numbersHidden
     let name: String
@@ -1117,7 +1160,7 @@ private struct BrokerageFolderRow: View {
     private var returnPercentage: Double { cost > 0 ? profit / cost * 100 : 0 }
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "folder.fill").font(.system(size: 27)).foregroundStyle(Color.accentColor)
+            Image(systemName: PortfolioFolderIcon.symbol(for: name)).font(.system(size: 27)).foregroundStyle(Color.accentColor)
                 .frame(width: 42, height: 42)
             VStack(alignment: .leading, spacing: 4) {
                 Text(numbersHidden ? "Hidden folder" : name).font(.subheadline.weight(.semibold))
@@ -1545,8 +1588,22 @@ private struct CashTabView: View {
     let snapshots: [PortfolioSnapshot]
     let onShowPension: () -> Void
     @State private var showingAdd = false
-    @State private var sort: CashSort = .name
-    @State private var folderSort: CashFolderSort = .name
+    @AppStorage("portfolio.sort.cash.accounts") private var sortRawValue = CashSort.name.rawValue
+    @AppStorage("portfolio.sort.cash.folders") private var folderSortRawValue = CashFolderSort.name.rawValue
+    private var sort: CashSort {
+        get { CashSort(rawValue: sortRawValue) ?? .name }
+        nonmutating set { sortRawValue = newValue.rawValue }
+    }
+    private var folderSort: CashFolderSort {
+        get { CashFolderSort(rawValue: folderSortRawValue) ?? .name }
+        nonmutating set { folderSortRawValue = newValue.rawValue }
+    }
+    private var sortSelection: Binding<CashSort> {
+        Binding(get: { sort }, set: { sort = $0 })
+    }
+    private var folderSortSelection: Binding<CashFolderSort> {
+        Binding(get: { folderSort }, set: { folderSort = $0 })
+    }
     private var total: Double { accounts.reduce(0) { $0 + $1.netBalance } }
     private var taxYearEnd: Date {
         let calendar = Calendar.current
@@ -1665,7 +1722,7 @@ private struct CashTabView: View {
                 }
                 if orderedGroupedAccounts.count > 1 {
                     Section {
-                        Picker("Sort Folders", selection: $folderSort) {
+                        Picker("Sort Folders", selection: folderSortSelection) {
                             ForEach(CashFolderSort.allCases) { option in Text(option.rawValue).tag(option) }
                         }
                     }
@@ -1675,7 +1732,7 @@ private struct CashTabView: View {
                         NavigationLink {
                             CashAccountFolderView(
                                 folder: folder,
-                                sort: $sort,
+                                sort: sortSelection,
                                 taxYearEnd: taxYearEnd,
                                 projectedReturn: { projectedReturn(for: $0, through: taxYearEnd) },
                                 projectedPremiumBondsPrize: { projectedPremiumBondsPrize(for: $0, through: taxYearEnd) }
@@ -1704,7 +1761,9 @@ private struct CashFolderRow: View {
     private var total: Double { folder.accounts.reduce(0) { $0 + $1.netBalance } }
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "folder.fill").foregroundStyle(.secondary).font(.title2)
+            Image(systemName: PortfolioFolderIcon.symbol(for: folder.title))
+                .font(.system(size: 27)).foregroundStyle(Color.accentColor)
+                .frame(width: 42, height: 42)
             VStack(alignment: .leading, spacing: 4) {
                 Text(folder.title).font(.subheadline.weight(.semibold))
                 Text("\(folder.accounts.count) \(folder.accounts.count == 1 ? "account" : "accounts")")
@@ -1712,7 +1771,7 @@ private struct CashFolderRow: View {
             }
             Spacer()
             PrivacyText(value: total.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
-        }.padding(.vertical, 3)
+        }.padding(.vertical, 5)
     }
 }
 
@@ -2008,8 +2067,22 @@ private struct PropertyTabView: View {
     let snapshots: [PortfolioSnapshot]
     let onShowPension: () -> Void
     @State private var showingAdd = false
-    @State private var sort: PropertySort = .value
-    @State private var folderSort: PropertySort = .value
+    @AppStorage("portfolio.sort.property.assets") private var sortRawValue = PropertySort.value.rawValue
+    @AppStorage("portfolio.sort.property.folders") private var folderSortRawValue = PropertySort.value.rawValue
+    private var sort: PropertySort {
+        get { PropertySort(rawValue: sortRawValue) ?? .value }
+        nonmutating set { sortRawValue = newValue.rawValue }
+    }
+    private var folderSort: PropertySort {
+        get { PropertySort(rawValue: folderSortRawValue) ?? .value }
+        nonmutating set { folderSortRawValue = newValue.rawValue }
+    }
+    private var sortSelection: Binding<PropertySort> {
+        Binding(get: { sort }, set: { sort = $0 })
+    }
+    private var folderSortSelection: Binding<PropertySort> {
+        Binding(get: { folderSort }, set: { folderSort = $0 })
+    }
     private let categories = ["Property", "Vehicle", "Jewellery", "Other"]
     private var totalValue: Double { properties.reduce(0) { $0 + $1.currentValue } }
     private var totalDebt: Double { properties.filter { $0.category == "Property" }.reduce(0) { $0 + $1.mortgageBalance } }
@@ -2048,7 +2121,7 @@ private struct PropertyTabView: View {
                 }
                 if orderedCategories.count > 1 {
                     Section {
-                        Picker("Sort Folders", selection: $folderSort) {
+                        Picker("Sort Folders", selection: folderSortSelection) {
                             ForEach(PropertySort.allCases) { option in Text(option.rawValue).tag(option) }
                         }
                     }
@@ -2057,7 +2130,7 @@ private struct PropertyTabView: View {
                     let categoryAssets = properties.filter { $0.category == category }
                     Section {
                         NavigationLink {
-                            PropertyCategoryFolderView(category: category, properties: categoryAssets, sort: $sort)
+                            PropertyCategoryFolderView(category: category, properties: categoryAssets, sort: sortSelection)
                         } label: {
                             PropertyFolderRow(category: category, properties: categoryAssets)
                         }
@@ -2079,7 +2152,9 @@ private struct PropertyFolderRow: View {
     private var total: Double { properties.reduce(0) { $0 + $1.equity } }
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "folder.fill").foregroundStyle(.secondary).font(.title2)
+            Image(systemName: PortfolioFolderIcon.symbol(for: category))
+                .font(.system(size: 27)).foregroundStyle(Color.accentColor)
+                .frame(width: 42, height: 42)
             VStack(alignment: .leading, spacing: 4) {
                 Text(category).font(.subheadline.weight(.semibold))
                 Text("\(properties.count) \(properties.count == 1 ? "item" : "items")")
@@ -2087,7 +2162,7 @@ private struct PropertyFolderRow: View {
             }
             Spacer()
             PrivacyText(value: total.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
-        }.padding(.vertical, 3)
+        }.padding(.vertical, 5)
     }
 }
 

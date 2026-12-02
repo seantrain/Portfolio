@@ -1,23 +1,24 @@
 # Portfolio
 
-A personal, local-first iOS investment portfolio tracker.
+A local-first iOS portfolio tracker built with SwiftUI.
 
-## Planned features
+## Features
 
-- GBP base currency and dark appearance
-- Holdings for stocks, ETFs, index funds, crypto, cash and other assets
-- Units, average purchase price, current market price and unrealised profit/loss
-- Portfolio value, daily movement, performance chart and asset allocation
-- Local storage; personal holdings are not committed to this repository
+- Track stocks, ETFs, funds, cryptocurrency, cash, property, vehicles and other assets.
+- Separate Stocks, Stocks ISA, Cash, Crypto, Property, Pension and Overview sections.
+- Monitor portfolio value, gains and losses, dividends, savings interest and asset allocation.
+- View historical portfolio snapshots and section-level performance charts.
+- Import Trading 212 account history using CSV exports or the read-only Public API.
+- Store portfolio data locally on the device. API credentials are stored in the iOS Keychain.
 
 ## Development
 
-The app will be built with SwiftUI. Market-data integration, currency conversion, historical performance snapshots and a WidgetKit home-screen widget are planned follow-up milestones.
+1. Clone this repository.
+2. Open `Portfolio.xcodeproj` in Xcode.
+3. Select the `Portfolio` scheme and an iOS simulator or connected iPhone.
+4. Build and run the app.
 
-## Build environment
-
-The source project will target a modern iOS SDK. This repository is intended to use a compatible hosted macOS/Xcode build runner because the developer's local Mac is limited to Xcode 14.2.
-
+The GitHub Actions workflow builds the app for the iOS Simulator and physical iPhones, and publishes an unsigned IPA artifact for sideloading.
 
 ## Trading 212 import
 
