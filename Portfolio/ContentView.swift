@@ -29,7 +29,7 @@ private enum PortfolioNotificationScheduler {
     static func scheduleMaturityReminders(accounts: [CashAccount], dayBefore: Bool, onDay: Bool) {
         let center = UNUserNotificationCenter.current()
         center.getPendingNotificationRequests { requests in
-            let oldIDs = requests.map(\\.identifier).filter { $0.hasPrefix("portfolio-maturity-") }
+            let oldIDs = requests.map(\.identifier).filter { $0.hasPrefix("portfolio-maturity-") }
             center.removePendingNotificationRequests(withIdentifiers: oldIDs)
             guard dayBefore || onDay else { return }
             let calendar = Calendar.current
@@ -586,8 +586,8 @@ private struct OverviewTabView: View {
 
 
 private struct SettingsView: View {
-    @Environment(\\.modelContext) private var modelContext
-    @Environment(\\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
     @Query private var snapshots: [PortfolioSnapshot]
     @Query private var cashAccounts: [CashAccount]
     @AppStorage("portfolioAppearance") private var appearance = "system"
@@ -635,14 +635,14 @@ private struct SettingsView: View {
                         }
                         if updateFrequency == "Weekly" {
                             Picker("Day of the week", selection: $updateWeekday) {
-                                ForEach(1...7, id: \\.self) { day in
+                                ForEach(1...7, id: \.self) { day in
                                     Text(Calendar.current.weekdaySymbols[day - 1]).tag(day)
                                 }
                             }
                         }
                         if updateFrequency == "Monthly" {
                             Picker("Day of the month", selection: $updateMonthDay) {
-                                ForEach(1...28, id: \\.self) { day in Text(String(day)).tag(day) }
+                                ForEach(1...28, id: \.self) { day in Text(String(day)).tag(day) }
                             }
                         }
                         DatePicker("Reminder time", selection: reminderTime, displayedComponents: .hourAndMinute)
@@ -664,7 +664,7 @@ private struct SettingsView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section {
-                    ForEach(editableTabOrder, id: \\.self) { tab in
+                    ForEach(editableTabOrder, id: \.self) { tab in
                         HStack {
                             Image(systemName: PortfolioTab(rawValue: tab)?.symbol ?? "circle").foregroundStyle(.secondary)
                             Text(tab)
