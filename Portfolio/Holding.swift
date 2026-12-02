@@ -16,6 +16,8 @@ final class Holding {
     var accountType: String? = nil
     var platformName: String? = nil
     var manualValue: Double? = nil
+    var isaAllowanceAllocated: Double? = nil
+    var isaAllowanceTaxYear: Int? = nil
 
     init(name: String, symbol: String, assetType: String, units: Double,
          averageBuyPrice: Double, currentPrice: Double, currency: String = "GBP",

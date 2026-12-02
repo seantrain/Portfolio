@@ -77,6 +77,12 @@ private enum PortfolioNotificationScheduler {
     }
 }
 
+private func currentISATaxYearStartYear(for date: Date = .now) -> Int {
+    let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
+    let year = parts.year ?? 2026
+    return (parts.month ?? 1) > 4 || ((parts.month ?? 1) == 4 && (parts.day ?? 1) >= 6) ? year : year - 1
+}
+
 private enum PortfolioTab: String, CaseIterable, Identifiable {
     case overview = "Overview"
     case stocks = "Stocks"
@@ -246,6 +252,8 @@ final class CashAccount {
     var monthlyDeposit: Double? = nil
     var openedDate: Date? = nil
     var numberOfDeposits: Int? = nil
+    var isaAllowanceAllocated: Double? = nil
+    var isaAllowanceTaxYear: Int? = nil
     var updatedAt: Date
     var isDebt: Bool { ["Credit card", "Loan", "Overdraft"].contains(accountType) }
     var netBalance: Double { isDebt ? -abs(balance) : balance }
@@ -950,10 +958,10 @@ private struct PortfolioExportDocument: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 private struct PortfolioBackup: Codable {
-    struct HoldingRecord: Codable { var name:String;var symbol:String;var assetType:String;var units:Double;var averageBuyPrice:Double;var currentPrice:Double;var currency:String;var updatedAt:Date;var externalSource:String?;var externalID:String?;var accountType:String?;var platformName:String?;var manualValue:Double?;init(_ x:Holding){name=x.name;symbol=x.symbol;assetType=x.assetType;units=x.units;averageBuyPrice=x.averageBuyPrice;currentPrice=x.currentPrice;currency=x.currency;updatedAt=x.updatedAt;externalSource=x.externalSource;externalID=x.externalID;accountType=x.accountType;platformName=x.platformName;manualValue=x.manualValue}}
+    struct HoldingRecord: Codable { var name:String;var symbol:String;var assetType:String;var units:Double;var averageBuyPrice:Double;var currentPrice:Double;var currency:String;var updatedAt:Date;var externalSource:String?;var externalID:String?;var accountType:String?;var platformName:String?;var manualValue:Double?;var isaAllowanceAllocated:Double?;var isaAllowanceTaxYear:Int?;init(_ x:Holding){name=x.name;symbol=x.symbol;assetType=x.assetType;units=x.units;averageBuyPrice=x.averageBuyPrice;currentPrice=x.currentPrice;currency=x.currency;updatedAt=x.updatedAt;externalSource=x.externalSource;externalID=x.externalID;accountType=x.accountType;platformName=x.platformName;manualValue=x.manualValue;isaAllowanceAllocated=x.isaAllowanceAllocated;isaAllowanceTaxYear=x.isaAllowanceTaxYear}}
     struct TransactionRecord: Codable {var holdingSymbol:String;var holdingName:String;var type:String;var date:Date;var units:Double;var unitPrice:Double;var fee:Double;var cashAmount:Double;var realisedProfitLoss:Double;var notes:String;var importSource:String?;var importID:String?;init(_ x:PortfolioTransaction){holdingSymbol=x.holdingSymbol;holdingName=x.holdingName;type=x.type;date=x.date;units=x.units;unitPrice=x.unitPrice;fee=x.fee;cashAmount=x.cashAmount;realisedProfitLoss=x.realisedProfitLoss;notes=x.notes;importSource=x.importSource;importID=x.importID}}
     struct SnapshotRecord: Codable {var capturedAt:Date;var totalValue:Double;var totalCostBasis:Double;var stocksValue:Double?;var stocksISAValue:Double?;var cashValue:Double?;var cryptoValue:Double?;var propertyValue:Double?;var pensionValue:Double?;init(_ x:PortfolioSnapshot){capturedAt=x.capturedAt;totalValue=x.totalValue;totalCostBasis=x.totalCostBasis;stocksValue=x.stocksValue;stocksISAValue=x.stocksISAValue;cashValue=x.cashValue;cryptoValue=x.cryptoValue;propertyValue=x.propertyValue;pensionValue=x.pensionValue}}
-    struct CashRecord: Codable {var name:String;var balance:Double;var accountType:String;var interestRate:Double?;var maturityDate:Date?;var interestCalculation:String?;var interestPaymentDate:Date?;var monthlyDeposit:Double?;var openedDate:Date?;var numberOfDeposits:Int?;var updatedAt:Date;init(_ x:CashAccount){name=x.name;balance=x.balance;accountType=x.accountType;interestRate=x.interestRate;maturityDate=x.maturityDate;interestCalculation=x.interestCalculation;interestPaymentDate=x.interestPaymentDate;monthlyDeposit=x.monthlyDeposit;openedDate=x.openedDate;numberOfDeposits=x.numberOfDeposits;updatedAt=x.updatedAt}}
+    struct CashRecord: Codable {var name:String;var balance:Double;var accountType:String;var interestRate:Double?;var maturityDate:Date?;var interestCalculation:String?;var interestPaymentDate:Date?;var monthlyDeposit:Double?;var openedDate:Date?;var numberOfDeposits:Int?;var isaAllowanceAllocated:Double?;var isaAllowanceTaxYear:Int?;var updatedAt:Date;init(_ x:CashAccount){name=x.name;balance=x.balance;accountType=x.accountType;interestRate=x.interestRate;maturityDate=x.maturityDate;interestCalculation=x.interestCalculation;interestPaymentDate=x.interestPaymentDate;monthlyDeposit=x.monthlyDeposit;openedDate=x.openedDate;numberOfDeposits=x.numberOfDeposits;isaAllowanceAllocated=x.isaAllowanceAllocated;isaAllowanceTaxYear=x.isaAllowanceTaxYear;updatedAt=x.updatedAt}}
     struct PropertyRecord: Codable {var assetID:UUID;var name:String;var category:String;var currentValue:Double;var mortgageBalance:Double;var updatedAt:Date;init(_ x:PropertyAsset){assetID=x.assetID;name=x.name;category=x.category;currentValue=x.currentValue;mortgageBalance=x.mortgageBalance;updatedAt=x.updatedAt}}
     struct AssetPaymentRecord: Codable {var assetID:UUID;var paymentType:String;var date:Date;var amount:Double;var balanceAdjustment:Double?;init(_ x:AssetPayment){assetID=x.assetID;paymentType=x.paymentType;date=x.date;amount=x.amount;balanceAdjustment=x.balanceAdjustment}}
     struct PensionRecord: Codable {var name:String;var totalValue:Double;var updatedAt:Date;init(_ x:PensionBalance){name=x.name;totalValue=x.totalValue;updatedAt=x.updatedAt}}
@@ -969,10 +977,10 @@ private struct PortfolioBackup: Codable {
     static func restore(data:Data,into c:ModelContext)throws {
         let d=JSONDecoder();d.dateDecodingStrategy = .iso8601;let p=try d.decode(PortfolioBackup.self,from:data);guard p.version == 1 else {throw CocoaError(.fileReadCorruptFile)}
         for x in try c.fetch(FetchDescriptor<Holding>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<PortfolioTransaction>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<PortfolioSnapshot>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<CashAccount>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<PropertyAsset>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<AssetPayment>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<PensionBalance>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<PremiumBondPrize>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<DividendPayment>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<CashInterestPayment>()){c.delete(x)}
-        for r in p.holdings {let x=Holding(name:r.name,symbol:r.symbol,assetType:r.assetType,units:r.units,averageBuyPrice:r.averageBuyPrice,currentPrice:r.currentPrice,currency:r.currency,externalSource:r.externalSource,externalID:r.externalID,accountType:r.accountType,platformName:r.platformName);x.updatedAt=r.updatedAt;x.manualValue=r.manualValue;c.insert(x)}
+        for r in p.holdings {let x=Holding(name:r.name,symbol:r.symbol,assetType:r.assetType,units:r.units,averageBuyPrice:r.averageBuyPrice,currentPrice:r.currentPrice,currency:r.currency,externalSource:r.externalSource,externalID:r.externalID,accountType:r.accountType,platformName:r.platformName);x.updatedAt=r.updatedAt;x.manualValue=r.manualValue;x.isaAllowanceAllocated=r.isaAllowanceAllocated;x.isaAllowanceTaxYear=r.isaAllowanceTaxYear;c.insert(x)}
         for r in p.transactions {c.insert(PortfolioTransaction(holdingSymbol:r.holdingSymbol,holdingName:r.holdingName,type:r.type,date:r.date,units:r.units,unitPrice:r.unitPrice,fee:r.fee,cashAmount:r.cashAmount,realisedProfitLoss:r.realisedProfitLoss,notes:r.notes,importSource:r.importSource,importID:r.importID))}
         for r in p.snapshots {c.insert(PortfolioSnapshot(capturedAt:r.capturedAt,totalValue:r.totalValue,totalCostBasis:r.totalCostBasis,stocksValue:r.stocksValue,stocksISAValue:r.stocksISAValue,cashValue:r.cashValue,cryptoValue:r.cryptoValue,propertyValue:r.propertyValue,pensionValue:r.pensionValue))}
-        for r in p.cashAccounts {let x=CashAccount(name:r.name,balance:r.balance,accountType:r.accountType,interestRate:r.interestRate,maturityDate:r.maturityDate);x.interestCalculation=r.interestCalculation;x.interestPaymentDate=r.interestPaymentDate;x.monthlyDeposit=r.monthlyDeposit;x.openedDate=r.openedDate;x.numberOfDeposits=r.numberOfDeposits;x.updatedAt=r.updatedAt;c.insert(x)}
+        for r in p.cashAccounts {let x=CashAccount(name:r.name,balance:r.balance,accountType:r.accountType,interestRate:r.interestRate,maturityDate:r.maturityDate);x.interestCalculation=r.interestCalculation;x.interestPaymentDate=r.interestPaymentDate;x.monthlyDeposit=r.monthlyDeposit;x.openedDate=r.openedDate;x.numberOfDeposits=r.numberOfDeposits;x.isaAllowanceAllocated=r.isaAllowanceAllocated;x.isaAllowanceTaxYear=r.isaAllowanceTaxYear;x.updatedAt=r.updatedAt;c.insert(x)}
         for r in p.properties {let x=PropertyAsset(name:r.name,currentValue:r.currentValue,mortgageBalance:r.mortgageBalance,category:r.category);x.assetID=r.assetID;x.updatedAt=r.updatedAt;c.insert(x)}
         for r in p.assetPayments {c.insert(AssetPayment(assetID:r.assetID,paymentType:r.paymentType,date:r.date,amount:r.amount,balanceAdjustment:r.balanceAdjustment))}
         for r in p.pensions {let x=PensionBalance(name:r.name,totalValue:r.totalValue);x.updatedAt=r.updatedAt;c.insert(x)}
@@ -1225,7 +1233,7 @@ private struct HoldingSectionView: View {
     @AppStorage("portfolio.sort.holdings.stocksISA") private var stocksISASortRawValue = HoldingSort.name.rawValue
     @AppStorage("portfolio.sort.holdings.crypto") private var cryptoSortRawValue = HoldingSort.name.rawValue
     @Query private var allDividends: [DividendPayment]
-    @Environment(\\.portfolioNumbersHidden) private var numbersHidden
+    @Environment(\.portfolioNumbersHidden) private var numbersHidden
 
     private var sortRawValue: String {
         get {
@@ -1291,6 +1299,16 @@ private struct HoldingSectionView: View {
         return cost > 0 ? folderProfit(holdings) / cost * 100 : 0
     }
     private var total: Double { filtered.reduce(0) { $0 + $1.marketValue } + (account == "Stocks ISA" ? cashISAAccounts.reduce(0) { $0 + $1.netBalance } : 0) }
+    private var currentISAAllowanceAllocated: Double {
+        let taxYear = currentISATaxYearStartYear()
+        let holdingAllocation = holdings
+            .filter { ["Stocks ISA", "Lifetime ISA"].contains($0.accountType ?? "") && $0.isaAllowanceTaxYear == taxYear }
+            .reduce(0) { $0 + ($1.isaAllowanceAllocated ?? 0) }
+        let cashAllocation = cashISAAccounts
+            .filter { $0.isaAllowanceTaxYear == taxYear }
+            .reduce(0) { $0 + ($1.isaAllowanceAllocated ?? 0) }
+        return holdingAllocation + cashAllocation
+    }
     private var historyValue: (PortfolioSnapshot) -> Double? {
         account == "Crypto" ? { $0.cryptoValue } : (account == "Stocks ISA" ? { $0.stocksISAValue } : { $0.stocksValue })
     }
@@ -1304,6 +1322,32 @@ private struct HoldingSectionView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         PrivacyText(value: total.formatted(.currency(code: "GBP"))).font(.system(size: 30, weight: .bold, design: .rounded))
                         PrivacyText(value: filtered.count == 1 ? "1 holding" : "\(filtered.count) holdings").font(.caption).foregroundStyle(.secondary)
+                        if account == "Stocks ISA" && !numbersHidden {
+                            VStack(alignment: .leading, spacing: 7) {
+                                HStack {
+                                    Text("Annual ISA allowance").font(.subheadline.weight(.semibold))
+                                    Spacer()
+                                    Text(currentISAAllowanceAllocated.formatted(.currency(code: "GBP")) + " / £20,000")
+                                        .font(.subheadline.weight(.semibold)).monospacedDigit()
+                                }
+                                ProgressView(value: min(max(currentISAAllowanceAllocated, 0), 20_000), total: 20_000)
+                                    .tint(.green)
+                                HStack {
+                                    Text("£0")
+                                    Spacer()
+                                    Text("£20,000")
+                                }
+                                .font(.caption2).foregroundStyle(.secondary)
+                                HStack {
+                                    Text("Remaining allowance")
+                                    Spacer()
+                                    Text(max(0, 20_000 - currentISAAllowanceAllocated).formatted(.currency(code: "GBP")))
+                                        .fontWeight(.semibold).monospacedDigit()
+                                }
+                                .font(.caption).foregroundStyle(.secondary)
+                            }
+                            .padding(.top, 8)
+                        }
                         if account != "Crypto" {
                             HStack(spacing: 16) {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -2094,6 +2138,7 @@ private struct AddHoldingView: View {
     @State private var averagePrice: String
     @State private var currentPrice: String
     @State private var totalValue: String
+    @State private var isaAllowanceAllocated: String
 
     init(holding: Holding? = nil, defaultAccount: String = "Stocks GIA", cryptoOnly: Bool = false, defaultPlatformName: String = "") {
         self.holding = holding
@@ -2107,6 +2152,7 @@ private struct AddHoldingView: View {
         _averagePrice = State(initialValue: holding.map { String($0.averageBuyPrice) } ?? "")
         _currentPrice = State(initialValue: holding.map { String($0.currentPrice) } ?? "")
         _totalValue = State(initialValue: holding?.manualValue.map { String($0) } ?? "")
+        _isaAllowanceAllocated = State(initialValue: holding?.isaAllowanceTaxYear == currentISATaxYearStartYear() ? (holding?.isaAllowanceAllocated.map { String($0) } ?? "") : "")
     }
 
     private var isManagedFund: Bool { !cryptoOnly && category == "Managed funds" }
@@ -2161,6 +2207,13 @@ private struct AddHoldingView: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
+                if !cryptoOnly && ["Stocks ISA", "Lifetime ISA"].contains(account) {
+                    Section("ISA allowance") {
+                        TextField("Amount allocated this tax year (£)", text: $isaAllowanceAllocated).keyboardType(.decimalPad)
+                        Text("Enter the amount of this year's £20,000 ISA allowance used for this holding.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
             }
             .navigationTitle(holding == nil ? "Add holding" : "Edit holding")
             .navigationBarTitleDisplayMode(.inline)
@@ -2191,6 +2244,13 @@ private struct AddHoldingView: View {
             holding.averageBuyPrice = managedTotal ?? average
             holding.currentPrice = managedTotal ?? price
             holding.manualValue = managedTotal
+            if !cryptoOnly && ["Stocks ISA", "Lifetime ISA"].contains(account) {
+                holding.isaAllowanceAllocated = max(0, Double(isaAllowanceAllocated) ?? 0)
+                holding.isaAllowanceTaxYear = currentISATaxYearStartYear()
+            } else {
+                holding.isaAllowanceAllocated = nil
+                holding.isaAllowanceTaxYear = nil
+            }
             holding.updatedAt = .now
         } else {
             let newHolding = Holding(name: cleanName, symbol: cleanSymbol,
@@ -2198,6 +2258,10 @@ private struct AddHoldingView: View {
                 averageBuyPrice: managedTotal ?? average, currentPrice: managedTotal ?? price,
                 accountType: cryptoOnly ? nil : account, platformName: cleanPlatform)
             newHolding.manualValue = managedTotal
+            if !cryptoOnly && ["Stocks ISA", "Lifetime ISA"].contains(account) {
+                newHolding.isaAllowanceAllocated = max(0, Double(isaAllowanceAllocated) ?? 0)
+                newHolding.isaAllowanceTaxYear = currentISATaxYearStartYear()
+            }
             modelContext.insert(newHolding)
         }
         dismiss()
@@ -2731,6 +2795,7 @@ private struct CashAccountFormView: View {
     @State private var openedDate: Date
     @State private var numberOfDeposits: String
     @State private var interestPaymentDate: Date
+    @State private var isaAllowanceAllocated: String
     private let accountTypes = ["Accessible savings", "Fixed savings", "Regular savings", "Cash ISA", "Lifetime ISA", "Premium Bonds", "Current account", "Credit card", "Loan", "Overdraft"]
 
     init(account: CashAccount? = nil, defaultAccountType: String = "Accessible savings") {
@@ -2746,6 +2811,7 @@ private struct CashAccountFormView: View {
         _openedDate = State(initialValue: account?.openedDate ?? account?.updatedAt ?? .now)
         _numberOfDeposits = State(initialValue: account?.numberOfDeposits.map { String($0) } ?? "0")
         _interestPaymentDate = State(initialValue: account?.interestPaymentDate ?? .now)
+        _isaAllowanceAllocated = State(initialValue: account?.isaAllowanceTaxYear == currentISATaxYearStartYear() ? (account?.isaAllowanceAllocated.map { String($0) } ?? "") : "")
     }
     var body: some View {
         NavigationStack {
@@ -2789,12 +2855,19 @@ private struct CashAccountFormView: View {
                         }
                     }
                 }
+                if ["Cash ISA", "Lifetime ISA"].contains(accountType) {
+                    Section("ISA allowance") {
+                        TextField("Amount allocated this tax year (£)", text: $isaAllowanceAllocated).keyboardType(.decimalPad)
+                        Text("Enter the amount of this year's £20,000 ISA allowance used for this account.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
             }
             .navigationTitle(account == nil ? "Add cash account" : "Edit cash account")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (Double(balance) ?? -1) < 0 || (!interestRate.isEmpty && (Double(interestRate) ?? -1) < 0) || (!monthlyDeposit.isEmpty && (Double(monthlyDeposit) ?? -1) < 0) || (accountType == "Regular savings" && (Int(numberOfDeposits) ?? -1) < 0))
+                    Button("Save", action: save).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (Double(balance) ?? -1) < 0 || (!interestRate.isEmpty && (Double(interestRate) ?? -1) < 0) || (!monthlyDeposit.isEmpty && (Double(monthlyDeposit) ?? -1) < 0) || (accountType == "Regular savings" && (Int(numberOfDeposits) ?? -1) < 0) || (!isaAllowanceAllocated.isEmpty && (Double(isaAllowanceAllocated) ?? -1) < 0))
                 }
             }
         }
@@ -2812,6 +2885,13 @@ private struct CashAccountFormView: View {
             account.monthlyDeposit = accountType == "Regular savings" ? Double(monthlyDeposit) : nil
             account.openedDate = ["Fixed savings", "Regular savings"].contains(accountType) ? openedDate : nil
             account.numberOfDeposits = accountType == "Regular savings" ? Int(numberOfDeposits) : nil
+            if ["Cash ISA", "Lifetime ISA"].contains(accountType) {
+                account.isaAllowanceAllocated = max(0, Double(isaAllowanceAllocated) ?? 0)
+                account.isaAllowanceTaxYear = currentISATaxYearStartYear()
+            } else {
+                account.isaAllowanceAllocated = nil
+                account.isaAllowanceTaxYear = nil
+            }
             account.updatedAt = .now
         } else {
             let newAccount = CashAccount(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -2823,6 +2903,10 @@ private struct CashAccountFormView: View {
             newAccount.monthlyDeposit = accountType == "Regular savings" ? Double(monthlyDeposit) : nil
             newAccount.openedDate = ["Fixed savings", "Regular savings"].contains(accountType) ? openedDate : nil
             newAccount.numberOfDeposits = accountType == "Regular savings" ? Int(numberOfDeposits) : nil
+            if ["Cash ISA", "Lifetime ISA"].contains(accountType) {
+                newAccount.isaAllowanceAllocated = max(0, Double(isaAllowanceAllocated) ?? 0)
+                newAccount.isaAllowanceTaxYear = currentISATaxYearStartYear()
+            }
             modelContext.insert(newAccount)
         }
         dismiss()
