@@ -3,6 +3,57 @@ import SwiftData
 import Charts
 import WidgetKit
 import LocalAuthentication
+import UserNotifications
+
+
+private enum PortfolioNotificationScheduler {
+    static let updateID = "portfolio-update-reminder"
+    static func requestPermission() async -> Bool {
+        do { return try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) }
+        catch { return false }
+    }
+    static func scheduleUpdateReminder(frequency: String, weekday: Int, dayOfMonth: Int, hour: Int, minute: Int) {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [updateID])
+        var components = DateComponents()
+        components.hour = hour; components.minute = minute
+        if frequency == "Weekly" { components.weekday = weekday }
+        if frequency == "Monthly" { components.day = dayOfMonth }
+        let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: true)
+        let content = UNMutableNotificationContent()
+        content.title = "Portfolio check-in"
+        content.body = "Take a moment to update your portfolio values."
+        content.sound = .default
+        center.add(UNNotificationRequest(identifier: updateID, content: content, trigger: trigger))
+    }
+    static func scheduleMaturityReminders(accounts: [CashAccount], dayBefore: Bool, onDay: Bool) {
+        let center = UNUserNotificationCenter.current()
+        center.getPendingNotificationRequests { requests in
+            let oldIDs = requests.map(\\.identifier).filter { $0.hasPrefix("portfolio-maturity-") }
+            center.removePendingNotificationRequests(withIdentifiers: oldIDs)
+            guard dayBefore || onDay else { return }
+            let calendar = Calendar.current
+            let today = calendar.startOfDay(for: .now)
+            for account in accounts where !account.isDebt {
+                guard let maturity = account.maturityDate else { continue }
+                let accountKey = String(account.persistentModelID.hashValue)
+                for (suffix, offset, enabled) in [("before", -1, dayBefore), ("day", 0, onDay)] where enabled {
+                    guard let date = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: maturity)),
+                          date >= today,
+                          let fireDate = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: date),
+                          fireDate > .now else { continue }
+                    let content = UNMutableNotificationContent()
+                    content.title = offset == -1 ? "Savings mature tomorrow" : "Savings mature today"
+                    content.body = "\\(account.name) is due to mature on \\(maturity.formatted(date: .long, time: .omitted))."
+                    content.sound = .default
+                    let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate)
+                    let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+                    center.add(UNNotificationRequest(identifier: "portfolio-maturity-\\(accountKey)-\\(suffix)", content: content, trigger: trigger))
+                }
+            }
+        }
+    }
+}
 
 private enum PortfolioTab: String, CaseIterable, Identifiable {
     case overview = "Overview"
@@ -533,15 +584,37 @@ private struct OverviewTabView: View {
     }
 }
 
+
 private struct SettingsView: View {
-    @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\\.modelContext) private var modelContext
+    @Environment(\\.dismiss) private var dismiss
     @Query private var snapshots: [PortfolioSnapshot]
+    @Query private var cashAccounts: [CashAccount]
     @AppStorage("portfolioAppearance") private var appearance = "system"
     @AppStorage("portfolioTabOrder") private var tabOrderStorage = PortfolioTab.defaultOrder.joined(separator: "|")
     @AppStorage("portfolioAppLockEnabled") private var appLockEnabled = false
+    @AppStorage("portfolioUpdateRemindersEnabled") private var updateRemindersEnabled = false
+    @AppStorage("portfolioUpdateFrequency") private var updateFrequency = "Weekly"
+    @AppStorage("portfolioUpdateWeekday") private var updateWeekday = 2
+    @AppStorage("portfolioUpdateMonthDay") private var updateMonthDay = 1
+    @AppStorage("portfolioUpdateHour") private var updateHour = 9
+    @AppStorage("portfolioUpdateMinute") private var updateMinute = 0
+    @AppStorage("portfolioMaturityDayBefore") private var maturityDayBefore = true
+    @AppStorage("portfolioMaturityOnDay") private var maturityOnDay = true
     @State private var editableTabOrder = PortfolioTab.defaultOrder
     @State private var showingDeleteConfirmation = false
+    @State private var notificationPermissionGranted = true
+
+    private var reminderTime: Binding<Date> {
+        Binding(get: {
+            Calendar.current.date(from: DateComponents(hour: updateHour, minute: updateMinute)) ?? .now
+        }, set: {
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: $0)
+            updateHour = parts.hour ?? 9
+            updateMinute = parts.minute ?? 0
+        })
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -552,13 +625,46 @@ private struct SettingsView: View {
                         Text("Dark").tag("dark")
                     }.pickerStyle(.segmented)
                 }
+                Section("Notifications") {
+                    Toggle("Portfolio update reminders", isOn: $updateRemindersEnabled)
+                    if updateRemindersEnabled {
+                        Picker("Frequency", selection: $updateFrequency) {
+                            Text("Daily").tag("Daily")
+                            Text("Weekly").tag("Weekly")
+                            Text("Monthly").tag("Monthly")
+                        }
+                        if updateFrequency == "Weekly" {
+                            Picker("Day of the week", selection: $updateWeekday) {
+                                ForEach(1...7, id: \\.self) { day in
+                                    Text(Calendar.current.weekdaySymbols[day - 1]).tag(day)
+                                }
+                            }
+                        }
+                        if updateFrequency == "Monthly" {
+                            Picker("Day of the month", selection: $updateMonthDay) {
+                                ForEach(1...28, id: \\.self) { day in Text(String(day)).tag(day) }
+                            }
+                        }
+                        DatePicker("Reminder time", selection: reminderTime, displayedComponents: .hourAndMinute)
+                    }
+                    Divider()
+                    Text("Savings maturity reminders").font(.subheadline.weight(.medium))
+                    Toggle("Day before maturity", isOn: $maturityDayBefore)
+                    Toggle("On the maturity date", isOn: $maturityOnDay)
+                    Text("Savings reminders are sent at 9:00 am for accounts with a maturity date.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if !notificationPermissionGranted {
+                        Text("Notifications are blocked. Allow them for Portfolio in iPhone Settings.")
+                            .font(.footnote).foregroundStyle(.red)
+                    }
+                }
                 Section("Security") {
                     Toggle("Require Face ID or passcode", isOn: $appLockEnabled)
                     Text("The app locks whenever it is closed or moved to the background. Your iPhone passcode is used if Face ID is unavailable.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section {
-                    ForEach(editableTabOrder, id: \.self) { tab in
+                    ForEach(editableTabOrder, id: \\.self) { tab in
                         HStack {
                             Image(systemName: PortfolioTab(rawValue: tab)?.symbol ?? "circle").foregroundStyle(.secondary)
                             Text(tab)
@@ -588,7 +694,16 @@ private struct SettingsView: View {
             .onAppear {
                 let stored = tabOrderStorage.split(separator: "|").map(String.init)
                 editableTabOrder = stored.count == PortfolioTab.allCases.count ? stored : PortfolioTab.defaultOrder
+                Task { await refreshNotifications() }
             }
+            .onChange(of: updateRemindersEnabled) { _, _ in Task { await refreshNotifications() } }
+            .onChange(of: updateFrequency) { _, _ in scheduleUpdateIfEnabled() }
+            .onChange(of: updateWeekday) { _, _ in scheduleUpdateIfEnabled() }
+            .onChange(of: updateMonthDay) { _, _ in scheduleUpdateIfEnabled() }
+            .onChange(of: updateHour) { _, _ in scheduleUpdateIfEnabled() }
+            .onChange(of: updateMinute) { _, _ in scheduleUpdateIfEnabled() }
+            .onChange(of: maturityDayBefore) { _, _ in Task { await refreshNotifications() } }
+            .onChange(of: maturityOnDay) { _, _ in Task { await refreshNotifications() } }
             .confirmationDialog("Delete all snapshot history?", isPresented: $showingDeleteConfirmation,
                                 titleVisibility: .visible) {
                 Button("Delete snapshot history", role: .destructive) {
@@ -597,9 +712,34 @@ private struct SettingsView: View {
                 }
                 Button("Cancel", role: .cancel) { }
             } message: {
-                Text("This permanently deletes all saved portfolio snapshots. Your holdings and transactions will not be affected.")
+                Text("This permanently deletes all saved snapshot history. Your holdings and transactions will not be affected.")
             }
         }
+    }
+
+    @MainActor
+    private func refreshNotifications() async {
+        notificationPermissionGranted = await PortfolioNotificationScheduler.requestPermission()
+        if updateRemindersEnabled && notificationPermissionGranted {
+            PortfolioNotificationScheduler.scheduleUpdateReminder(
+                frequency: updateFrequency, weekday: updateWeekday, dayOfMonth: updateMonthDay,
+                hour: updateHour, minute: updateMinute
+            )
+        } else {
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [PortfolioNotificationScheduler.updateID])
+        }
+        PortfolioNotificationScheduler.scheduleMaturityReminders(
+            accounts: cashAccounts, dayBefore: maturityDayBefore && notificationPermissionGranted,
+            onDay: maturityOnDay && notificationPermissionGranted
+        )
+    }
+
+    private func scheduleUpdateIfEnabled() {
+        guard updateRemindersEnabled else { return }
+        PortfolioNotificationScheduler.scheduleUpdateReminder(
+            frequency: updateFrequency, weekday: updateWeekday, dayOfMonth: updateMonthDay,
+            hour: updateHour, minute: updateMinute
+        )
     }
 }
 private struct HoldingSectionView: View {
@@ -1266,6 +1406,10 @@ private struct CashAccountDetailView: View {
                                 Text(record.reinvested == true ? "Reinvested" : "Paid out")
                             }.font(.caption).foregroundStyle(.secondary)
                         }
+                    }
+                    .onDelete { offsets in
+                        for index in offsets { modelContext.delete(prizeRecords[index]) }
+                        try? modelContext.save()
                     }
                 }
             }
