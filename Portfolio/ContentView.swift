@@ -144,9 +144,14 @@ private struct PortfolioHistoryChart: View {
     let title: String
     let points: [PortfolioHistoryPoint]
     @State private var selectedRange: HistoryRange = .all
+    @State private var selectedDate: Date?
     private var visiblePoints: [PortfolioHistoryPoint] {
         guard let start = selectedRange.startDate(from: .now) else { return points }
         return points.filter { $0.date >= start }
+    }
+    private var selectedPoint: PortfolioHistoryPoint? {
+        guard let selectedDate else { return nil }
+        return visiblePoints.min { abs($0.date.timeIntervalSince(selectedDate)) < abs($1.date.timeIntervalSince(selectedDate)) }
     }
     private var yDomain: ClosedRange<Double> {
         let values = visiblePoints.map(\.value)
@@ -160,7 +165,10 @@ private struct PortfolioHistoryChart: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
                     ForEach(HistoryRange.allCases) { range in
-                        Button { selectedRange = range } label: {
+                        Button {
+                            selectedRange = range
+                            selectedDate = nil
+                        } label: {
                             Text(range.rawValue).font(.caption.weight(.semibold))
                                 .padding(.horizontal, 11).padding(.vertical, 7)
                                 .foregroundStyle(selectedRange == range ? Color.white : Color.primary)
@@ -170,16 +178,41 @@ private struct PortfolioHistoryChart: View {
                 }
             }
             if visiblePoints.count > 1 {
-                Chart(visiblePoints) { point in
-                    AreaMark(
-                        x: .value("Date", point.date),
-                        yStart: .value("Chart baseline", yDomain.lowerBound),
-                        yEnd: .value("Value", point.value)
-                    )
-                    .foregroundStyle(Color.accentColor.opacity(0.13))
-                    LineMark(x: .value("Date", point.date), y: .value("Value", point.value))
-                        .foregroundStyle(Color.accentColor).lineStyle(StrokeStyle(lineWidth: 2.5))
+                VStack(alignment: .leading, spacing: 4) {
+                    if let point = selectedPoint {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(point.date.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            PrivacyText(value: point.value.formatted(.currency(code: "GBP")))
+                                .font(.headline.weight(.semibold)).monospacedDigit()
+                        }
+                    } else {
+                        Text("Touch and hold, then drag along the graph to inspect values.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
+                Chart {
+                    ForEach(visiblePoints) { point in
+                        AreaMark(
+                            x: .value("Date", point.date),
+                            yStart: .value("Chart baseline", yDomain.lowerBound),
+                            yEnd: .value("Value", point.value)
+                        )
+                        .foregroundStyle(Color.accentColor.opacity(0.13))
+                        LineMark(x: .value("Date", point.date), y: .value("Value", point.value))
+                            .foregroundStyle(Color.accentColor).lineStyle(StrokeStyle(lineWidth: 2.5))
+                    }
+                    if let point = selectedPoint {
+                        RuleMark(x: .value("Selected date", point.date))
+                            .foregroundStyle(Color.secondary.opacity(0.65))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        PointMark(x: .value("Selected date", point.date), y: .value("Selected value", point.value))
+                            .foregroundStyle(Color.accentColor)
+                            .symbolSize(65)
+                    }
+                }
+                .chartXSelection(value: $selectedDate)
                 .chartYScale(domain: yDomain)
                 .chartYAxis {
                     AxisMarks(position: .leading) {
