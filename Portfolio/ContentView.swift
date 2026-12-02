@@ -617,7 +617,7 @@ private struct OverviewTabView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("TOTAL NET WORTH").font(.caption.weight(.bold)).tracking(1.1).foregroundStyle(.secondary)
                         Button {
-                            isNumbersHidden = true
+                            if isNumbersHidden { onUnlockNumbers() } else { isNumbersHidden = true }
                         } label: {
                             PrivacyText(value: totalValue.formatted(.currency(code: "GBP")))
                                 .font(.system(size: 38, weight: .bold, design: .rounded)).minimumScaleFactor(0.65).lineLimit(1)
