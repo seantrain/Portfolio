@@ -390,6 +390,7 @@ struct ContentView: View {
     @AppStorage("portfolioAppearance") private var appearance = "system"
     @AppStorage("portfolioTabOrder") private var tabOrderStorage = PortfolioTab.defaultOrder.joined(separator: "|")
     @AppStorage("portfolioSnapshotSchemaVersion") private var snapshotSchemaVersion = 1
+    @AppStorage("portfolio.trading212.importInProgress") private var trading212ImportInProgress = false
     private var orderedTabs: [PortfolioTab] {
         let stored = tabOrderStorage.split(separator: "|").compactMap { value -> PortfolioTab? in
             PortfolioTab(rawValue: String(value) == "Stocks ISA" ? "ISAs" : String(value))
@@ -574,6 +575,7 @@ struct ContentView: View {
 
     @MainActor
     private func recordSnapshot() {
+        guard !trading212ImportInProgress else { return }
         let stocks = holdings.filter { $0.assetType != "Crypto" && !["Stocks ISA", "Lifetime ISA"].contains($0.accountType ?? "") }.reduce(0) { $0 + $1.marketValue }
         let isa = holdings.filter { ["Stocks ISA", "Lifetime ISA"].contains($0.accountType ?? "") && $0.assetType != "Crypto" }.reduce(0) { $0 + $1.marketValue } + cashAccounts.filter { ["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance }
         let cash = cashAccounts.filter { !["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance }

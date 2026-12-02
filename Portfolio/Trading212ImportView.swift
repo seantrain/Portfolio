@@ -329,6 +329,7 @@ struct Trading212ImportView: View {
     @State private var apiKey: String
     @State private var apiSecret: String
     @State private var isBusy = false
+    @AppStorage("portfolio.trading212.importInProgress") private var importInProgress = false
     @State private var statusMessage = "Import your Trading 212 history or connect the read-only API."
     @State private var showingFilePicker = false
     @State private var selectedMode = "CSV"
@@ -352,6 +353,11 @@ struct Trading212ImportView: View {
                         Text("Direct API").tag("API")
                     }
                     .pickerStyle(.segmented)
+                }
+                Section("Important") {
+                    Label("This import replaces the existing Trading 212 Brokerage folder, including its holdings and transaction history. Any manual entries in that folder may be deleted.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
                 }
                 if selectedMode == "CSV" {
                     Section("CSV import") {
@@ -458,7 +464,8 @@ struct Trading212ImportView: View {
     @MainActor
     private func importCSV(_ url: URL) async {
         isBusy = true
-        defer { isBusy = false }
+        importInProgress = true
+        defer { isBusy = false; importInProgress = false }
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         do {
@@ -476,6 +483,7 @@ struct Trading212ImportView: View {
             let holdingCount = rebuildCSVHoldings(from: events)
             let replacementSymbols = transactionSymbols(for: events, source: "Trading212 CSV")
             let result = try importEvents(events, source: "Trading212 CSV", replacingSymbols: replacementSymbols)
+            try modelContext.save()
             statusMessage = "CSV import complete. \(holdingCount) positions reconstructed from exported trades. " + result.summary + " Existing Trading 212 transaction history for these holdings was replaced. For accurate positions, export the full available history."
         } catch {
             statusMessage = error.localizedDescription
@@ -489,7 +497,8 @@ struct Trading212ImportView: View {
             return
         }
         isBusy = true
-        defer { isBusy = false }
+        importInProgress = true
+        defer { isBusy = false; importInProgress = false }
         do {
             try Trading212Keychain.save(apiKey, account: credentialNamespace + ".apiKey")
             try Trading212Keychain.save(apiSecret, account: credentialNamespace + ".apiSecret")
@@ -514,6 +523,7 @@ struct Trading212ImportView: View {
             if cash > 0 {
                 upsertCashHolding(cash, source: apiSource)
             }
+            try modelContext.save()
             statusMessage = "API sync complete. \(holdingCount) open positions synchronised and \(dividendCount) dividends updated. " + result.summary
         } catch {
             statusMessage = error.localizedDescription
