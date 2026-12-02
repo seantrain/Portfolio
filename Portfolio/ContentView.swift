@@ -1103,7 +1103,7 @@ private struct BrokerageFolderView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     PrivacyText(value: totalValue.formatted(.currency(code: "GBP")))
                         .font(.system(size: 30, weight: .bold, design: .rounded))
-                    Text("\(holdings.count) stocks · Total value").font(.caption).foregroundStyle(.secondary)
+                    PrivacyText(value: "\(holdings.count) stocks · Total value").font(.caption).foregroundStyle(.secondary)
                     HStack {
                         PrivacyText(value: totalProfit.formatted(.currency(code: "GBP")))
                         PrivacyText(value: String(format: "%+.2f%%", returnPercentage))
@@ -1488,7 +1488,7 @@ private struct CashTabView: View {
                                     Text(account.name).font(.subheadline.weight(.semibold))
                                     Text(account.accountType).font(.caption).foregroundStyle(.secondary)
                                     HStack(spacing: 8) {
-                                        if !account.isDebt, let rate = account.interestRate { Text(String(format: "%.2f%% AER", rate)) }
+                                        if !account.isDebt, let rate = account.interestRate { PrivacyText(value: String(format: "%.2f%% AER", rate)) }
                                         if !account.isDebt, account.accountType != "Premium Bonds", account.accountType != "Current account", let maturity = account.maturityDate { Text("Matures \(maturity.formatted(date: .abbreviated, time: .omitted))") }
                                     }.font(.caption2).foregroundStyle(.secondary)
                                 }
@@ -1620,7 +1620,7 @@ private struct CashAccountDetailView: View {
                                 PrivacyText(value: record.actualPrize.formatted(.currency(code: "GBP"))).fontWeight(.semibold)
                             }
                             HStack {
-                                Text("Expected \(record.expectedPrize, format: .currency(code: "GBP"))")
+                                PrivacyText(value: "Expected \(record.expectedPrize.formatted(.currency(code: "GBP")))")
                                 Spacer()
                                 Text(record.reinvested == true ? "Reinvested" : "Paid out")
                             }.font(.caption).foregroundStyle(.secondary)
