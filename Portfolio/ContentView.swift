@@ -124,6 +124,8 @@ final class CashAccount {
     var accountType: String = "Accessible savings"
     var interestRate: Double?
     var maturityDate: Date?
+    var interestCalculation: String? = nil
+    var monthlyDeposit: Double? = nil
     var updatedAt: Date
     var isDebt: Bool { accountType == "Credit card" || accountType == "Loan" }
     var netBalance: Double { isDebt ? -abs(balance) : balance }
@@ -580,11 +582,27 @@ private struct HoldingSectionView: View {
             let label = $0.platformName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return label.isEmpty ? "Unassigned" : label
         }
-        return groups.keys.sorted {
-            if $0 == "Unassigned" { return false }
-            if $1 == "Unassigned" { return true }
-            return $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
-        }.map { ($0, (groups[$0] ?? []).sorted { $0.marketValue > $1.marketValue }) }
+        return groups.keys.map { ($0, (groups[$0] ?? []).sorted { $0.marketValue > $1.marketValue }) }
+    }
+    private var sortedGroupedHoldings: [(key: String, value: [Holding])] {
+        let groups = groupedHoldings
+        guard groups.count > 1 else { return groups }
+        switch sort {
+        case .name:
+            return groups.sorted { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending }
+        case .value:
+            return groups.sorted { folderValue($0.value) > folderValue($1.value) }
+        case .percentageGain:
+            return groups.sorted { folderPercentage($0.value) > folderPercentage($1.value) }
+        case .profit:
+            return groups.sorted { folderProfit($0.value) > folderProfit($1.value) }
+        }
+    }
+    private func folderValue(_ holdings: [Holding]) -> Double { holdings.reduce(0) { $0 + $1.marketValue } }
+    private func folderProfit(_ holdings: [Holding]) -> Double { holdings.reduce(0) { $0 + $1.profitLoss } }
+    private func folderPercentage(_ holdings: [Holding]) -> Double {
+        let cost = holdings.reduce(0) { $0 + $1.costBasis }
+        return cost > 0 ? folderProfit(holdings) / cost * 100 : 0
     }
     private var total: Double { filtered.reduce(0) { $0 + $1.marketValue } }
     private var historyValue: (PortfolioSnapshot) -> Double? {
@@ -607,7 +625,14 @@ private struct HoldingSectionView: View {
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 }
-                ForEach(groupedHoldings, id: \.key) { group in
+                if groupedHoldings.count > 1 {
+                    Section {
+                        Picker("Sort folders", selection: $sort) {
+                            ForEach(HoldingSort.allCases) { option in Text(option.rawValue).tag(option) }
+                        }
+                    }
+                }
+                ForEach(sortedGroupedHoldings, id: \.key) { group in
                     Section {
                         NavigationLink {
                             BrokerageFolderView(name: group.key, holdings: group.value)
@@ -892,11 +917,23 @@ private struct CashTabView: View {
         guard !account.isDebt, let rate = account.interestRate, rate > 0, account.balance > 0 else { return 0 }
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
-        let cappedEnd = min(endDate, account.maturityDate ?? endDate)
+        let requestedEnd = account.interestCalculation == "At maturity" ? (account.maturityDate ?? endDate) : endDate
+        let cappedEnd = min(requestedEnd, account.maturityDate ?? requestedEnd)
         guard let dayAfterEnd = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: cappedEnd)),
               dayAfterEnd > today else { return 0 }
         let days = calendar.dateComponents([.day], from: today, to: dayAfterEnd).day ?? 0
-        return account.balance * rate / 100 * Double(days) / 365
+        let months = max(0, calendar.dateComponents([.month], from: today, to: cappedEnd).month ?? 0)
+        if account.accountType == "Regular savings" {
+            let monthlyRate = rate / 100 / 12
+            let existingBalanceInterest = account.balance * monthlyRate * Double(months)
+            let deposit = account.monthlyDeposit ?? 0
+            let futureDepositInterest = deposit * monthlyRate * Double(months * (months + 1)) / 2
+            return existingBalanceInterest + futureDepositInterest
+        }
+        if account.interestCalculation == "At maturity" {
+            return account.balance * rate / 100 * Double(days) / 365
+        }
+        return account.balance * rate / 100 / 12 * Double(months)
     }
     private var projectedInterest: Double {
         accounts.filter { !$0.isDebt && $0.accountType != "Premium Bonds" }
@@ -921,7 +958,7 @@ private struct CashTabView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(total, format: .currency(code: "GBP")).font(.system(size: 30, weight: .bold, design: .rounded))
                         Text("Net cash value (after debt)").font(.caption).foregroundStyle(.secondary)
-                        Text("Estimated interest to \(taxYearEnd.formatted(date: .abbreviated, time: .omitted))")
+                        Text("Estimated savings interest (based on account terms)")
                             .font(.caption).foregroundStyle(.secondary).padding(.top, 5)
                         Text(projectedInterest, format: .currency(code: "GBP"))
                             .font(.title3.weight(.semibold)).foregroundStyle(.green)
@@ -929,7 +966,7 @@ private struct CashTabView: View {
                             Text("Plus estimated Premium Bonds prize value: \(projectedPremiumBondsPrizes, format: .currency(code: "GBP"))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        Text("Debt is deducted from net cash value and excluded from projected interest. Based on current balances and rates; maturity dates cap interest.")
+                        Text("Monthly uses 1/12 of the annual rate for each month held. At maturity estimates interest through the maturity date. Regular savers use monthly deposits and a regular-saver calculation. Debt is excluded.")
                             .font(.caption2).foregroundStyle(.secondary)
                     }.padding(.vertical, 6)
                 }
@@ -983,6 +1020,12 @@ private struct CashAccountDetailView: View {
                 if let rate = account.interestRate {
                     LabeledContent("Interest rate", value: rate.formatted(.number.precision(.fractionLength(2))) + "%")
                 }
+                if !account.isDebt, account.accountType != "Premium Bonds", account.accountType != "Current account" {
+                    LabeledContent("Interest calculation", value: account.interestCalculation ?? "Monthly")
+                }
+                if account.accountType == "Regular savings", let deposit = account.monthlyDeposit {
+                    LabeledContent("Monthly deposit", value: deposit.formatted(.currency(code: "GBP")))
+                }
                 if account.accountType != "Premium Bonds", account.accountType != "Current account", let maturity = account.maturityDate {
                     LabeledContent("Maturity date", value: maturity.formatted(date: .long, time: .omitted))
                 }
@@ -1007,6 +1050,8 @@ private struct CashAccountFormView: View {
     @State private var interestRate: String
     @State private var hasMaturityDate: Bool
     @State private var maturityDate: Date
+    @State private var interestCalculation: String
+    @State private var monthlyDeposit: String
     private let accountTypes = ["Accessible savings", "Fixed savings", "Regular savings", "Premium Bonds", "Current account", "Credit card", "Loan"]
 
     init(account: CashAccount? = nil) {
@@ -1017,6 +1062,8 @@ private struct CashAccountFormView: View {
         _interestRate = State(initialValue: account?.interestRate.map { String($0) } ?? "")
         _hasMaturityDate = State(initialValue: account?.maturityDate != nil)
         _maturityDate = State(initialValue: account?.maturityDate ?? .now)
+        _interestCalculation = State(initialValue: account?.interestCalculation ?? "Monthly")
+        _monthlyDeposit = State(initialValue: account?.monthlyDeposit.map { String($0) } ?? "")
     }
     var body: some View {
         NavigationStack {
@@ -1026,11 +1073,23 @@ private struct CashAccountFormView: View {
                     Picker("Account type", selection: $accountType) {
                         ForEach(accountTypes, id: \.self) { Text($0).tag($0) }
                     }
+                    .onChange(of: accountType) { _, newValue in
+                        if ["Current account", "Premium Bonds", "Credit card", "Loan"].contains(newValue) { hasMaturityDate = false }
+                        if newValue == "Credit card" || newValue == "Loan" { interestRate = ""; monthlyDeposit = "" }
+                    }
                     TextField(accountType == "Credit card" || accountType == "Loan" ? "Amount owed (£)" : "Balance (£)", text: $balance).keyboardType(.decimalPad)
-                    TextField("Interest rate (% AER)", text: $interestRate).keyboardType(.decimalPad)
-                        .onChange(of: accountType) { _, newValue in
-                            if newValue == "Current account" || newValue == "Premium Bonds" { hasMaturityDate = false }
+                    if !["Credit card", "Loan", "Current account"].contains(accountType) {
+                        TextField("Interest rate (% AER)", text: $interestRate).keyboardType(.decimalPad)
+                        if accountType != "Premium Bonds" {
+                            Picker("Interest calculation", selection: $interestCalculation) {
+                                Text("Monthly").tag("Monthly")
+                                Text("At maturity").tag("At maturity")
+                            }
                         }
+                    }
+                    if accountType == "Regular savings" {
+                        TextField("Monthly deposit (£)", text: $monthlyDeposit).keyboardType(.decimalPad)
+                    }
                     if !["Premium Bonds", "Current account", "Credit card", "Loan"].contains(accountType) {
                         Toggle("Has a maturity date", isOn: $hasMaturityDate)
                         if hasMaturityDate {
@@ -1043,7 +1102,7 @@ private struct CashAccountFormView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (Double(balance) ?? -1) < 0 || (!interestRate.isEmpty && (Double(interestRate) ?? -1) < 0))
+                    Button("Save", action: save).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (Double(balance) ?? -1) < 0 || (!interestRate.isEmpty && (Double(interestRate) ?? -1) < 0) || (!monthlyDeposit.isEmpty && (Double(monthlyDeposit) ?? -1) < 0))
                 }
             }
         }
@@ -1054,14 +1113,19 @@ private struct CashAccountFormView: View {
             account.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
             account.balance = amount
             account.accountType = accountType
-            account.interestRate = ["Credit card", "Loan"].contains(accountType) || interestRate.isEmpty ? nil : Double(interestRate)
+            account.interestRate = ["Credit card", "Loan", "Current account"].contains(accountType) || interestRate.isEmpty ? nil : Double(interestRate)
             account.maturityDate = hasMaturityDate && !["Premium Bonds", "Current account", "Credit card", "Loan"].contains(accountType) ? maturityDate : nil
+            account.interestCalculation = interestCalculation
+            account.monthlyDeposit = accountType == "Regular savings" ? Double(monthlyDeposit) : nil
             account.updatedAt = .now
         } else {
-            modelContext.insert(CashAccount(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            let newAccount = CashAccount(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
                 balance: amount, accountType: accountType,
-                interestRate: ["Credit card", "Loan"].contains(accountType) || interestRate.isEmpty ? nil : Double(interestRate),
-                maturityDate: hasMaturityDate && !["Premium Bonds", "Current account", "Credit card", "Loan"].contains(accountType) ? maturityDate : nil))
+                interestRate: ["Credit card", "Loan", "Current account"].contains(accountType) || interestRate.isEmpty ? nil : Double(interestRate),
+                maturityDate: hasMaturityDate && !["Premium Bonds", "Current account", "Credit card", "Loan"].contains(accountType) ? maturityDate : nil)
+            newAccount.interestCalculation = interestCalculation
+            newAccount.monthlyDeposit = accountType == "Regular savings" ? Double(monthlyDeposit) : nil
+            modelContext.insert(newAccount)
         }
         dismiss()
     }
