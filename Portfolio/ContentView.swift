@@ -1035,7 +1035,7 @@ private struct SettingsView: View {
                 Section("Portfolio data") {
                     Button("Export all data", systemImage: "square.and.arrow.up") { exportPortfolioData() }
                     Button("Import data", systemImage: "square.and.arrow.down") { showingImportWarning = true }
-                    Text("Backups include portfolio records and history, but never Keychain keys or secrets. Import replaces the current portfolio data.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Backups include all portfolio records and the complete snapshot history. Import replaces all existing portfolio data, including snapshots. Keychain keys and secrets are never included.").font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("Portfolio history") {
                     LabeledContent("Saved snapshots", value: snapshots.count.formatted())
@@ -1050,7 +1050,7 @@ private struct SettingsView: View {
                 Button("Cancel", role: .cancel) { }
                 Button("Continue", role: .destructive) { showingImport = true }
             } message: {
-                Text("Importing this backup will overwrite all existing portfolio data on this phone, including holdings, cash accounts, transactions, payments, assets, pensions and snapshot history. Only the data in the selected backup will remain. Export a backup first if you want to keep your current data.")
+                Text("This will replace ALL existing data on this phone with the contents of the selected backup. This includes replacing your entire snapshot history: existing snapshots will be deleted and only snapshots in the backup will remain. Holdings, cash accounts, transactions, payments, assets, pensions and all other backed-up portfolio records will also be replaced. Export your current data first if you want to keep it.")
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -1072,14 +1072,14 @@ private struct SettingsView: View {
             .onChange(of: updateMinute) { _, _ in scheduleUpdateIfEnabled() }
             .onChange(of: maturityDayBefore) { _, _ in Task { await refreshNotifications() } }
             .onChange(of: maturityOnDay) { _, _ in Task { await refreshNotifications() } }
-            .alert("Delete all snapshot history?", isPresented: $showingDeleteConfirmation) {
-                Button("Cancel", role: .cancel) { }
+            .confirmationDialog("Delete all snapshot history?", isPresented: $showingDeleteConfirmation, titleVisibility: .visible) {
                 Button("Delete snapshot history", role: .destructive) {
                     for snapshot in snapshots { modelContext.delete(snapshot) }
                     try? modelContext.save()
                 }
+                Button("Cancel", role: .cancel) { }
             } message: {
-                Text("This permanently deletes all saved snapshot history. Your holdings and transactions will not be affected.")
+                Text("This permanently deletes every saved snapshot. Your holdings and transactions will not be affected.")
             }
         }
     }
