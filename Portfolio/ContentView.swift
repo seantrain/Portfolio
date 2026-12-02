@@ -314,12 +314,14 @@ final class AssetPayment {
     var paymentType: String
     var date: Date
     var amount: Double
+    var balanceAdjustment: Double? = nil
 
-    init(assetID: UUID, paymentType: String, date: Date = .now, amount: Double) {
+    init(assetID: UUID, paymentType: String, date: Date = .now, amount: Double, balanceAdjustment: Double? = nil) {
         self.assetID = assetID
         self.paymentType = paymentType
         self.date = date
         self.amount = amount
+        self.balanceAdjustment = balanceAdjustment
     }
 }
 
@@ -902,7 +904,7 @@ private struct PortfolioBackup: Codable {
     struct SnapshotRecord: Codable {var capturedAt:Date;var totalValue:Double;var totalCostBasis:Double;var stocksValue:Double?;var stocksISAValue:Double?;var cashValue:Double?;var cryptoValue:Double?;var propertyValue:Double?;var pensionValue:Double?;init(_ x:PortfolioSnapshot){capturedAt=x.capturedAt;totalValue=x.totalValue;totalCostBasis=x.totalCostBasis;stocksValue=x.stocksValue;stocksISAValue=x.stocksISAValue;cashValue=x.cashValue;cryptoValue=x.cryptoValue;propertyValue=x.propertyValue;pensionValue=x.pensionValue}}
     struct CashRecord: Codable {var name:String;var balance:Double;var accountType:String;var interestRate:Double?;var maturityDate:Date?;var interestCalculation:String?;var interestPaymentDate:Date?;var monthlyDeposit:Double?;var openedDate:Date?;var numberOfDeposits:Int?;var updatedAt:Date;init(_ x:CashAccount){name=x.name;balance=x.balance;accountType=x.accountType;interestRate=x.interestRate;maturityDate=x.maturityDate;interestCalculation=x.interestCalculation;interestPaymentDate=x.interestPaymentDate;monthlyDeposit=x.monthlyDeposit;openedDate=x.openedDate;numberOfDeposits=x.numberOfDeposits;updatedAt=x.updatedAt}}
     struct PropertyRecord: Codable {var assetID:UUID;var name:String;var category:String;var currentValue:Double;var mortgageBalance:Double;var updatedAt:Date;init(_ x:PropertyAsset){assetID=x.assetID;name=x.name;category=x.category;currentValue=x.currentValue;mortgageBalance=x.mortgageBalance;updatedAt=x.updatedAt}}
-    struct AssetPaymentRecord: Codable {var assetID:UUID;var paymentType:String;var date:Date;var amount:Double;init(_ x:AssetPayment){assetID=x.assetID;paymentType=x.paymentType;date=x.date;amount=x.amount}}
+    struct AssetPaymentRecord: Codable {var assetID:UUID;var paymentType:String;var date:Date;var amount:Double;var balanceAdjustment:Double?;init(_ x:AssetPayment){assetID=x.assetID;paymentType=x.paymentType;date=x.date;amount=x.amount;balanceAdjustment=x.balanceAdjustment}}
     struct PensionRecord: Codable {var name:String;var totalValue:Double;var updatedAt:Date;init(_ x:PensionBalance){name=x.name;totalValue=x.totalValue;updatedAt=x.updatedAt}}
     struct PrizeRecord: Codable {var accountName:String;var month:Date;var expectedPrize:Double;var actualPrize:Double;var reinvested:Bool?;var recordedAt:Date;init(_ x:PremiumBondPrize){accountName=x.accountName;month=x.month;expectedPrize=x.expectedPrize;actualPrize=x.actualPrize;reinvested=x.reinvested;recordedAt=x.recordedAt}}
     struct DividendRecord: Codable {var holdingSymbol:String;var holdingName:String;var accountType:String;var paymentDate:Date;var amount:Double;var notes:String;var externalID:String?;var importSource:String?;init(_ x:DividendPayment){holdingSymbol=x.holdingSymbol;holdingName=x.holdingName;accountType=x.accountType;paymentDate=x.paymentDate;amount=x.amount;notes=x.notes;externalID=x.externalID;importSource=x.importSource}}
@@ -921,7 +923,7 @@ private struct PortfolioBackup: Codable {
         for r in p.snapshots {c.insert(PortfolioSnapshot(capturedAt:r.capturedAt,totalValue:r.totalValue,totalCostBasis:r.totalCostBasis,stocksValue:r.stocksValue,stocksISAValue:r.stocksISAValue,cashValue:r.cashValue,cryptoValue:r.cryptoValue,propertyValue:r.propertyValue,pensionValue:r.pensionValue))}
         for r in p.cashAccounts {let x=CashAccount(name:r.name,balance:r.balance,accountType:r.accountType,interestRate:r.interestRate,maturityDate:r.maturityDate);x.interestCalculation=r.interestCalculation;x.interestPaymentDate=r.interestPaymentDate;x.monthlyDeposit=r.monthlyDeposit;x.openedDate=r.openedDate;x.numberOfDeposits=r.numberOfDeposits;x.updatedAt=r.updatedAt;c.insert(x)}
         for r in p.properties {let x=PropertyAsset(name:r.name,currentValue:r.currentValue,mortgageBalance:r.mortgageBalance,category:r.category);x.assetID=r.assetID;x.updatedAt=r.updatedAt;c.insert(x)}
-        for r in p.assetPayments {c.insert(AssetPayment(assetID:r.assetID,paymentType:r.paymentType,date:r.date,amount:r.amount))}
+        for r in p.assetPayments {c.insert(AssetPayment(assetID:r.assetID,paymentType:r.paymentType,date:r.date,amount:r.amount,balanceAdjustment:r.balanceAdjustment))}
         for r in p.pensions {let x=PensionBalance(name:r.name,totalValue:r.totalValue);x.updatedAt=r.updatedAt;c.insert(x)}
         for r in p.prizes {let x=PremiumBondPrize(accountName:r.accountName,month:r.month,expectedPrize:r.expectedPrize,actualPrize:r.actualPrize,reinvested:r.reinvested ?? false);x.recordedAt=r.recordedAt;c.insert(x)}
         for r in p.dividends {c.insert(DividendPayment(holdingSymbol:r.holdingSymbol,holdingName:r.holdingName,accountType:r.accountType,paymentDate:r.paymentDate,amount:r.amount,notes:r.notes,externalID:r.externalID,importSource:r.importSource))}
@@ -2643,8 +2645,22 @@ private struct PropertyDetailView: View {
                     LabeledContent("Net equity") { PrivacyText(value: property.equity.formatted(.currency(code: "GBP"))) }
                 }
             }
+            if property.category == "Property" {
+                Section("Mortgage overview") {
+                    LabeledContent("Remaining mortgage") {
+                        PrivacyText(value: property.mortgageBalance.formatted(.currency(code: "GBP")))
+                            .font(.title3.weight(.semibold))
+                    }
+                    LabeledContent("Mortgage payments") {
+                        PrivacyText(value: totalMortgagePayments.formatted(.currency(code: "GBP")))
+                    }
+                    LabeledContent("Mortgage interest") {
+                        PrivacyText(value: totalMortgageInterest.formatted(.currency(code: "GBP")))
+                    }
+                }
+            }
             if ["Property", "Vehicle"].contains(property.category) {
-                Section(property.category == "Property" ? "Mortgage payment history" : "Vehicle payment history") {
+                Section(property.category == "Property" ? "Payment history" : "Vehicle payment history") {
                     if !numbersHidden {
                         Button { showingAddPayment = true } label: {
                             Label(property.category == "Property" ? "Add mortgage payment" : "Add vehicle payment", systemImage: "plus")
@@ -2685,9 +2701,22 @@ private struct PropertyDetailView: View {
         allPayments.filter { $0.assetID == property.assetID }.sorted { $0.date > $1.date }
     }
 
+    private var totalMortgagePayments: Double {
+        assetPayments.filter { $0.paymentType == "Mortgage payment" }.reduce(0) { $0 + $1.amount }
+    }
+
+    private var totalMortgageInterest: Double {
+        assetPayments.filter { $0.paymentType == "Mortgage interest" }.reduce(0) { $0 + $1.amount }
+    }
+
     private func deletePayments(at offsets: IndexSet) {
         for index in offsets where assetPayments.indices.contains(index) {
-            modelContext.delete(assetPayments[index])
+            let payment = assetPayments[index]
+            if let adjustment = payment.balanceAdjustment {
+                property.mortgageBalance = max(0, property.mortgageBalance - adjustment)
+                property.updatedAt = .now
+            }
+            modelContext.delete(payment)
         }
     }
 }
@@ -2727,7 +2756,7 @@ private struct PropertyFormView: View {
                     LabeledContent(["Property", "Vehicle"].contains(category) ? "Net equity" : "Asset value",
                                    value: contribution.formatted(.currency(code: "GBP")))
                     Text(category == "Property"
-                         ? "Only net property equity is included in the overall portfolio value. Mortgage payments are recorded separately and do not automatically change the debt balance."
+                         ? "Only net property equity is included in the overall portfolio value. Mortgage payments reduce the outstanding balance, while mortgage interest increases it automatically."
                          : (category == "Vehicle"
                             ? "Vehicle finance is deducted from the vehicle value. Recorded payments do not automatically change the outstanding finance balance."
                             : "Jewellery and other valuables contribute their full current value."))
@@ -2769,18 +2798,39 @@ private struct AssetPaymentFormView: View {
     let property: PropertyAsset
     @State private var date = Date.now
     @State private var amount = ""
+    @State private var paymentType = "Mortgage payment"
 
-    private var paymentType: String { property.category == "Property" ? "Mortgage payment" : "Vehicle payment" }
+    private var availablePaymentTypes: [String] {
+        property.category == "Property"
+            ? ["Mortgage payment", "Mortgage interest", "Maintenance payment", "Rental income"]
+            : ["Vehicle payment"]
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section(paymentType) {
+                Section("Payment details") {
+                    if property.category == "Property" {
+                        Picker("Payment type", selection: $paymentType) {
+                            ForEach(availablePaymentTypes, id: \.self) { Text($0).tag($0) }
+                        }
+                    } else {
+                        LabeledContent("Payment type", value: "Vehicle payment")
+                    }
                     DatePicker("Payment date", selection: $date, displayedComponents: .date)
-                    TextField("Payment amount (£)", text: $amount).keyboardType(.decimalPad)
+                    TextField("Amount (£)", text: $amount).keyboardType(.decimalPad)
                 }
-                Text("This records the payment in the history. Update the outstanding balance separately in Edit Asset so interest and principal are accounted for correctly.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                if property.category == "Property" {
+                    Text(paymentType == "Mortgage payment"
+                         ? "This reduces the outstanding mortgage balance."
+                         : (paymentType == "Mortgage interest"
+                            ? "This increases the outstanding mortgage balance."
+                            : "This is recorded in the payment history and does not change the mortgage balance."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    Text("This records the vehicle payment in the history.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             }
             .navigationTitle("Add payment")
             .toolbar {
@@ -2794,7 +2844,23 @@ private struct AssetPaymentFormView: View {
 
     private func save() {
         guard let value = Double(amount), value > 0 else { return }
-        modelContext.insert(AssetPayment(assetID: property.assetID, paymentType: paymentType, date: date, amount: value))
+        var balanceAdjustment: Double? = nil
+        if property.category == "Property" {
+            switch paymentType {
+            case "Mortgage payment":
+                balanceAdjustment = -min(value, max(0, property.mortgageBalance))
+            case "Mortgage interest":
+                balanceAdjustment = value
+            default:
+                break
+            }
+        }
+        if let balanceAdjustment {
+            property.mortgageBalance = max(0, property.mortgageBalance + balanceAdjustment)
+            property.updatedAt = .now
+        }
+        modelContext.insert(AssetPayment(assetID: property.assetID, paymentType: paymentType,
+                                         date: date, amount: value, balanceAdjustment: balanceAdjustment))
         dismiss()
     }
 }
