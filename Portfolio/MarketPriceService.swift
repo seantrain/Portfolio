@@ -43,6 +43,71 @@ struct MarketPriceService {
         ].contains(normalized)
     }
 
+    struct DividendDates: Sendable {
+        let exDividendDate: Date?
+        let paymentDate: Date?
+    }
+
+    func dividendDates(for symbol: String) async throws -> DividendDates {
+        let cleaned = symbol.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { throw PriceError.invalidSymbol }
+        let encoded = cleaned.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? cleaned
+        // Yahoo's quoteSummary endpoint requires a session cookie and crumb.
+        if let bootstrapURL = URL(string: "https://fc.yahoo.com") {
+            var bootstrap = URLRequest(url: bootstrapURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+            bootstrap.setValue("Mozilla/5.0 Portfolio-iOS/1.0", forHTTPHeaderField: "User-Agent")
+            _ = try? await session.data(for: bootstrap)
+        }
+        var crumbRequest = URLRequest(url: URL(string: "https://query1.finance.yahoo.com/v1/test/getcrumb")!,
+                                      cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        crumbRequest.setValue("Mozilla/5.0 Portfolio-iOS/1.0", forHTTPHeaderField: "User-Agent")
+        let (crumbData, crumbResponse) = try await session.data(for: crumbRequest)
+        guard let crumbHTTP = crumbResponse as? HTTPURLResponse,
+              (200..<300).contains(crumbHTTP.statusCode),
+              let crumb = String(data: crumbData, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+              !crumb.isEmpty else { throw PriceError.noQuote }
+
+        var components = URLComponents(string: "https://query1.finance.yahoo.com/v10/finance/quoteSummary/\(encoded)")
+        components?.queryItems = [
+            URLQueryItem(name: "modules", value: "calendarEvents"),
+            URLQueryItem(name: "formatted", value: "false"),
+            URLQueryItem(name: "lang", value: "en-US"),
+            URLQueryItem(name: "region", value: "US"),
+            URLQueryItem(name: "crumb", value: crumb)
+        ]
+        guard let url = components?.url else { throw PriceError.invalidSymbol }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
+        request.setValue("Mozilla/5.0 Portfolio-iOS/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw PriceError.noQuote
+        }
+        guard
+            let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let summary = root["quoteSummary"] as? [String: Any],
+            let results = summary["result"] as? [[String: Any]],
+            let result = results.first,
+            let calendar = result["calendarEvents"] as? [String: Any]
+        else { throw PriceError.noQuote }
+
+        func dateValue(_ value: Any?) -> Date? {
+            if let number = value as? NSNumber, number.doubleValue > 0 {
+                return Date(timeIntervalSince1970: number.doubleValue)
+            }
+            if let object = value as? [String: Any],
+               let raw = object["raw"] as? NSNumber, raw.doubleValue > 0 {
+                return Date(timeIntervalSince1970: raw.doubleValue)
+            }
+            return nil
+        }
+        return DividendDates(
+            exDividendDate: dateValue(calendar["exDividendDate"]),
+            paymentDate: dateValue(calendar["dividendDate"])
+        )
+    }
+
     func priceInGBP(for symbol: String) async throws -> Price {
         let cleaned = symbol.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { throw PriceError.invalidSymbol }

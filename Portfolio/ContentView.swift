@@ -67,11 +67,11 @@ private enum PortfolioNotificationScheduler {
                           fireDate > .now else { continue }
                     let content = UNMutableNotificationContent()
                     content.title = offset == -1 ? "Savings mature tomorrow" : "Savings mature today"
-                    content.body = "\\(account.name) is due to mature on \\(maturity.formatted(date: .long, time: .omitted))."
+                    content.body = "\(account.name) is due to mature on \(maturity.formatted(date: .long, time: .omitted))."
                     content.sound = .default
                     let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate)
                     let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
-                    center.add(UNNotificationRequest(identifier: "portfolio-maturity-\\(accountKey)-\\(suffix)", content: content, trigger: trigger))
+                    center.add(UNNotificationRequest(identifier: "portfolio-maturity-\(accountKey)-\(suffix)", content: content, trigger: trigger))
                 }
             }
         }
@@ -968,6 +968,7 @@ private struct HoldingSectionView: View {
     let onShowPension: () -> Void
     @State private var showingAdd = false
     @State private var showingImport = false
+    @State private var showingDividendCalendar = false
     @State private var sort: HoldingSort = .name
     @Query private var allDividends: [DividendPayment]
     private var sectionDividends: [DividendPayment] {
@@ -1034,6 +1035,12 @@ private struct HoldingSectionView: View {
                                     PrivacyText(value: allTimeDividendTotal.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
                                     Text("All-time dividends").font(.caption2).foregroundStyle(.secondary)
                                 }
+                                Button { showingDividendCalendar = true } label: {
+                                    Image(systemName: "calendar").font(.title3)
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Open dividend calendar")
+                                .accessibilityHint("Shows upcoming ex-dividend and payment dates for held stocks")
                             }.padding(.top, 4)
                         }
                     }.padding(.vertical, 6)
@@ -1094,6 +1101,9 @@ private struct HoldingSectionView: View {
                 AddHoldingView(defaultAccount: account == "Crypto" ? "Stocks GIA" : account, cryptoOnly: account == "Crypto")
             }
             .sheet(isPresented: $showingImport) { Trading212ImportView(accountType: accountType) }
+            .sheet(isPresented: $showingDividendCalendar) {
+                DividendCalendarView(holdings: filtered.filter { $0.assetType != "Managed funds" })
+            }
         }
     }
 }
@@ -1257,6 +1267,123 @@ private struct HoldingDetailView: View {
         .navigationTitle(holding.name).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingEdit) { AddHoldingView(holding: holding, cryptoOnly: holding.assetType == "Crypto") }
         .sheet(isPresented: $showingDividendForm) { DividendFormView(holding: holding) }
+    }
+}
+
+private struct DividendCalendarItem: Identifiable {
+    let holdingName: String
+    let symbol: String
+    let date: Date
+    let kind: String
+    var id: String { "\(symbol)|\(kind)|\(Int(date.timeIntervalSince1970))" }
+}
+
+private struct DividendCalendarMonth: Identifiable {
+    let month: Date
+    let events: [DividendCalendarItem]
+    var id: Date { month }
+}
+
+private struct DividendCalendarView: View {
+    @Environment(\.dismiss) private var dismiss
+    let holdings: [Holding]
+    @State private var items: [DividendCalendarItem] = []
+    @State private var isLoading = true
+    @State private var failedSymbols: [String] = []
+
+    private var groupedItems: [DividendCalendarMonth] {
+        let calendar = Calendar.current
+        let groups = Dictionary(grouping: items) { calendar.date(from: calendar.dateComponents([.year, .month], from: $0.date)) ?? $0.date }
+        return groups.keys.sorted().map { month in
+            DividendCalendarMonth(month: month, events: (groups[month] ?? []).sorted { $0.date < $1.date })
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if isLoading {
+                    HStack { Spacer(); ProgressView("Checking Yahoo Finance…"); Spacer() }
+                } else if items.isEmpty {
+                    ContentUnavailableView(
+                        "No upcoming dividend dates",
+                        systemImage: "calendar",
+                        description: Text(failedSymbols.isEmpty
+                            ? "Yahoo Finance has not announced upcoming ex-dividend or payment dates for these holdings."
+                            : "No dates were returned. Some Yahoo Finance calendar requests could not be completed.")
+                    )
+                } else {
+                    ForEach(groupedItems) { group in
+                        Section(group.month.formatted(.dateTime.month(.wide).year())) {
+                            ForEach(group.events) { event in
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(event.holdingName).font(.subheadline.weight(.semibold))
+                                        Text(event.symbol).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    VStack(alignment: .trailing, spacing: 3) {
+                                        Text(event.date.formatted(date: .abbreviated, time: .omitted))
+                                            .font(.subheadline.weight(.semibold))
+                                        Text(event.kind).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                                .padding(.vertical, 3)
+                            }
+                        }
+                    }
+                }
+                if !failedSymbols.isEmpty && !items.isEmpty {
+                    Section {
+                        Text("Dates unavailable for: " + failedSymbols.joined(separator: ", "))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle("Dividend Calendar")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .task { await loadDates() }
+        }
+    }
+
+    @MainActor
+    private func loadDates() async {
+        guard isLoading else { return }
+        let service = MarketPriceService()
+        let uniqueHoldings = Dictionary(grouping: holdings, by: { $0.symbol.uppercased() })
+            .compactMap { $0.value.first }
+            .map { (symbol: $0.symbol, name: $0.name) }
+        await withTaskGroup(of: (String, String, MarketPriceService.DividendDates?).self) { group in
+            for holding in uniqueHoldings {
+                group.addTask {
+                    do {
+                        let dates = try await service.dividendDates(for: holding.symbol)
+                        return (holding.symbol, holding.name, dates)
+                    } catch {
+                        return (holding.symbol, holding.name, nil)
+                    }
+                }
+            }
+            for await (symbol, name, dates) in group {
+                guard let dates else {
+                    failedSymbols.append(symbol)
+                    continue
+                }
+                let today = Calendar.current.startOfDay(for: .now)
+                if let exDate = dates.exDividendDate, exDate >= today {
+                    items.append(DividendCalendarItem(holdingName: name, symbol: symbol, date: exDate, kind: "Ex-dividend"))
+                }
+                if let paymentDate = dates.paymentDate, paymentDate >= today,
+                   dates.exDividendDate == nil || paymentDate >= dates.exDividendDate! {
+                    items.append(DividendCalendarItem(holdingName: name, symbol: symbol, date: paymentDate, kind: "Payment"))
+                }
+            }
+        }
+        items.sort { $0.date < $1.date }
+        isLoading = false
     }
 }
 
