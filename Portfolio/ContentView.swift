@@ -4,7 +4,6 @@ import Charts
 import WidgetKit
 import LocalAuthentication
 import UserNotifications
-import UniformTypeIdentifiers
 
 
 
@@ -30,35 +29,12 @@ private struct PrivacyText: View {
     }
 }
 
-private struct StringReorderDropDelegate: DropDelegate {
-    let item: String
-    let items: [String]
-    let onMove: ([String]) -> Void
-
-    func dropEntered(info: DropInfo) {
-        guard let from = items.firstIndex(of: draggedItem(info)),
-              let to = items.firstIndex(of: item), from != to else { return }
-        var updated = items
-        updated.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
-        onMove(updated)
-    }
-
-    private func draggedItem(_ info: DropInfo) -> String {
-        // The current drag source is tracked by the ordering view's active item.
-        Self.activeDraggedItem ?? ""
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        Self.activeDraggedItem = nil
-        return true
-    }
-
-    static var activeDraggedItem: String?
-}
-
-private func reorderProvider(for item: String) -> NSItemProvider {
-    StringReorderDropDelegate.activeDraggedItem = item
-    return NSItemProvider(object: item as NSString)
+private func reorderedItems(_ items: [String], dragged: String, target: String) -> [String] {
+    guard let from = items.firstIndex(of: dragged),
+          let to = items.firstIndex(of: target), from != to else { return items }
+    var updated = items
+    updated.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+    return updated
 }
 
 private enum PortfolioNotificationScheduler {
@@ -661,9 +637,12 @@ private struct OverviewTabView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     ForEach(orderedOverviewSections, id: \.self) { section in
                         overviewSection(section)
-                            .onDrag { reorderProvider(for: section) }
-                            .onDrop(of: [UTType.text], delegate: StringReorderDropDelegate(
-                                item: section, items: orderedOverviewSections, onMove: saveOverviewOrder))
+                            .draggable(section)
+                            .dropDestination(for: String.self) { draggedItems, _ in
+                                guard let dragged = draggedItems.first, dragged != section else { return false }
+                                saveOverviewOrder(reorderedItems(orderedOverviewSections, dragged: dragged, target: section))
+                                return true
+                            }
                     }
                 }
                 .padding(18)
@@ -1101,10 +1080,14 @@ private struct HoldingSectionView: View {
                         } label: {
                             BrokerageFolderRow(name: group.key, holdings: group.value)
                         }
-                        .onDrag { reorderProvider(for: group.key) }
-                        .onDrop(of: [UTType.text], delegate: StringReorderDropDelegate(
-                            item: group.key, items: sortedGroupedHoldings.map(\.key),
-                            onMove: { folderOrderStorage = $0.joined(separator: "|") }))
+                        .draggable(group.key)
+                        .dropDestination(for: String.self) { draggedItems, _ in
+                            guard let dragged = draggedItems.first, dragged != group.key else { return false }
+                            let updated = reorderedItems(sortedGroupedHoldings.map(\.key), dragged: dragged, target: group.key)
+                            folderOrderStorage = updated.joined(separator: "|")
+                            sort = .manual
+                            return true
+                        }
                     }
                 }
                 if filtered.isEmpty {
@@ -1485,7 +1468,6 @@ private struct CashTabView: View {
     private func projectionEnd(for account: CashAccount, through endDate: Date) -> Date {
         min(endDate, account.maturityDate ?? endDate)
     }
-
     private func projectedReturn(for account: CashAccount, through endDate: Date) -> Double {
         guard !account.isDebt, let rate = account.interestRate, rate > 0, account.balance > 0 else { return 0 }
         let calendar = Calendar.current
@@ -1493,7 +1475,6 @@ private struct CashTabView: View {
         let end = calendar.startOfDay(for: projectionEnd(for: account, through: endDate))
         guard end > opened else { return 0 }
         let annualRate = rate / 100
-
         if account.accountType == "Regular savings" {
             let deposit = max(0, account.monthlyDeposit ?? 0)
             let count = max(0, account.numberOfDeposits ?? 0)
@@ -1502,12 +1483,10 @@ private struct CashTabView: View {
             if firstDeposit < opened { firstDeposit = calendar.date(byAdding: .month, value: 1, to: firstDeposit)! }
             var interest = 0.0
             for index in 0..<count {
-                guard let depositDate = calendar.date(byAdding: .month, value: index, to: firstDeposit),
-                      depositDate <= end else { break }
+                guard let depositDate = calendar.date(byAdding: .month, value: index, to: firstDeposit), depositDate <= end else { break }
                 let days = max(0, calendar.dateComponents([.day], from: depositDate, to: end).day ?? 0)
                 interest += deposit * (pow(1 + annualRate, Double(days) / 365.0) - 1)
             }
-            // Future deposits are assumed to arrive on the 1st of each month.
             let currentMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: Date.now))!
             var futureDeposit = calendar.date(byAdding: .month, value: 1, to: currentMonth)!
             while futureDeposit <= end {
@@ -1517,21 +1496,16 @@ private struct CashTabView: View {
             }
             return interest
         }
-
-        // Fixed savings principal is assumed to have been deposited on opening.
         let days = max(0, calendar.dateComponents([.day], from: opened, to: end).day ?? 0)
         return account.balance * (pow(1 + annualRate, Double(days) / 365.0) - 1)
     }
-
     private func projectedPremiumBondsPrize(for account: CashAccount, through endDate: Date) -> Double {
-        guard account.accountType == "Premium Bonds", let rate = account.interestRate,
-              rate > 0, account.balance > 0 else { return 0 }
+        guard account.accountType == "Premium Bonds", let rate = account.interestRate, rate > 0, account.balance > 0 else { return 0 }
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
         let end = min(endDate, account.maturityDate ?? endDate)
         guard end > today else { return 0 }
         let days = calendar.dateComponents([.day], from: today, to: end).day ?? 0
-        // Prize-fund rate is an expected-value estimate, not guaranteed interest.
         return account.balance * (rate / 100) * Double(max(0, days)) / 365
     }
     private var projectedInterest: Double {
@@ -1541,15 +1515,6 @@ private struct CashTabView: View {
     private var projectedPremiumBondsPrizes: Double {
         accounts.filter { !$0.isDebt && $0.accountType == "Premium Bonds" }
             .reduce(0) { $0 + projectedPremiumBondsPrize(for: $1, through: taxYearEnd) }
-    }
-    private func sortedAccounts(_ values: [CashAccount]) -> [CashAccount] {
-        switch sort {
-        case .manual: return values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        case .name: return values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        case .value: return values.sorted { $0.netBalance > $1.netBalance }
-        case .interestRate:
-            return values.sorted { ($0.interestRate ?? -Double.infinity) > ($1.interestRate ?? -Double.infinity) }
-        }
     }
     private var groupedAccounts: [(title: String, accounts: [CashAccount])] {
         let folders: [(String, [String])] = [
@@ -1561,11 +1526,11 @@ private struct CashTabView: View {
             ("Current accounts", ["Current account"])
         ]
         let grouped = folders.compactMap { title, types -> (title: String, accounts: [CashAccount])? in
-            let matches = sortedAccounts(accounts.filter { types.contains($0.accountType) })
+            let matches = accounts.filter { types.contains($0.accountType) }
             return matches.isEmpty ? nil : (title, matches)
         }
         let knownTypes = Set(folders.flatMap(\.1))
-        let other = sortedAccounts(accounts.filter { !knownTypes.contains($0.accountType) })
+        let other = accounts.filter { !knownTypes.contains($0.accountType) }
         return grouped + (other.isEmpty ? [] : [("Other accounts", other)])
     }
     private var orderedGroupedAccounts: [(title: String, accounts: [CashAccount])] {
@@ -1599,43 +1564,25 @@ private struct CashTabView: View {
                         points: snapshots.compactMap { point in point.cashValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } })
                         .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 }
-                Section {
-                    Picker("Sort accounts", selection: $sort) {
-                        ForEach(CashSort.allCases) { option in Text(option.rawValue).tag(option) }
-                    }
-                }
-                ForEach(orderedGroupedAccounts, id: \.title) { folder in
-                    Section {
-                        ForEach(folder.accounts) { account in
-                            NavigationLink { CashAccountDetailView(account: account) } label: {
-                                HStack {
-                                    VStack(alignment: .leading) {
-                                        Text(account.name).font(.subheadline.weight(.semibold))
-                                        Text(account.accountType).font(.caption).foregroundStyle(.secondary)
-                                        HStack(spacing: 8) {
-                                            if !account.isDebt, let rate = account.interestRate { PrivacyText(value: String(format: "%.2f%% AER", rate)) }
-                                            if !account.isDebt, account.accountType != "Premium Bonds", account.accountType != "Current account", let maturity = account.maturityDate { Text("Matures \(maturity.formatted(date: .abbreviated, time: .omitted))") }
-                                        }.font(.caption2).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    VStack(alignment: .trailing, spacing: 3) {
-                                        PrivacyText(value: account.netBalance.formatted(.currency(code: "GBP")))
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(account.isDebt ? .red : .primary)
-                                        if !account.isDebt, let rate = account.interestRate, rate > 0 {
-                                            PrivacyText(value: "\(account.accountType == "Premium Bonds" ? "Est. prizes:" : "Est. interest:") \((account.accountType == "Premium Bonds" ? projectedPremiumBondsPrize(for: account, through: taxYearEnd) : projectedReturn(for: account, through: taxYearEnd)).formatted(.currency(code: "GBP")))")
-                                                .font(.caption2).foregroundStyle(.green)
-                                        }
-                                    }
-                                }
-                            }
+                Section("Folders") {
+                    ForEach(orderedGroupedAccounts, id: \.title) { folder in
+                        NavigationLink {
+                            CashAccountFolderView(
+                                folder: folder,
+                                sort: $sort,
+                                taxYearEnd: taxYearEnd,
+                                projectedReturn: { projectedReturn(for: $0, through: taxYearEnd) },
+                                projectedPremiumBondsPrize: { projectedPremiumBondsPrize(for: $0, through: taxYearEnd) }
+                            )
+                        } label: {
+                            CashFolderRow(folder: folder)
                         }
-                    } header: {
-                        Label(folder.title, systemImage: "folder")
-                            .onDrag { reorderProvider(for: folder.title) }
-                            .onDrop(of: [UTType.text], delegate: StringReorderDropDelegate(
-                                item: folder.title, items: orderedGroupedAccounts.map(\.title),
-                                onMove: { cashFolderOrderStorage = $0.joined(separator: "|") }))
+                        .draggable(folder.title)
+                        .dropDestination(for: String.self) { draggedItems, _ in
+                            guard let dragged = draggedItems.first, dragged != folder.title else { return false }
+                            cashFolderOrderStorage = reorderedItems(orderedGroupedAccounts.map(\.title), dragged: dragged, target: folder.title).joined(separator: "|")
+                            return true
+                        }
                     }
                 }
                 if accounts.isEmpty {
@@ -1649,6 +1596,73 @@ private struct CashTabView: View {
             }
             .sheet(isPresented: $showingAdd) { CashAccountFormView() }
         }
+    }
+}
+
+private struct CashFolderRow: View {
+    let folder: (title: String, accounts: [CashAccount])
+    private var total: Double { folder.accounts.reduce(0) { $0 + $1.netBalance } }
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "folder.fill").foregroundStyle(.secondary).font(.title2)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(folder.title).font(.subheadline.weight(.semibold))
+                Text("\(folder.accounts.count) \(folder.accounts.count == 1 ? "account" : "accounts")")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            PrivacyText(value: total.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
+        }.padding(.vertical, 3)
+    }
+}
+
+private struct CashAccountFolderView: View {
+    let folder: (title: String, accounts: [CashAccount])
+    @Binding var sort: CashSort
+    let taxYearEnd: Date
+    let projectedReturn: (CashAccount) -> Double
+    let projectedPremiumBondsPrize: (CashAccount) -> Double
+    private var sortedAccounts: [CashAccount] {
+        switch sort {
+        case .manual, .name: return folder.accounts.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        case .value: return folder.accounts.sorted { $0.netBalance > $1.netBalance }
+        case .interestRate: return folder.accounts.sorted { ($0.interestRate ?? -Double.infinity) > ($1.interestRate ?? -Double.infinity) }
+        }
+    }
+    var body: some View {
+        List {
+            Section {
+                Picker("Sort accounts", selection: $sort) {
+                    ForEach(CashSort.allCases) { option in Text(option.rawValue).tag(option) }
+                }
+            }
+            ForEach(sortedAccounts) { account in
+                NavigationLink { CashAccountDetailView(account: account) } label: {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(account.name).font(.subheadline.weight(.semibold))
+                            Text(account.accountType).font(.caption).foregroundStyle(.secondary)
+                            HStack(spacing: 8) {
+                                if !account.isDebt, let rate = account.interestRate { PrivacyText(value: String(format: "%.2f%% AER", rate)) }
+                                if !account.isDebt, account.accountType != "Premium Bonds", account.accountType != "Current account", let maturity = account.maturityDate {
+                                    Text("Matures \(maturity.formatted(date: .abbreviated, time: .omitted))")
+                                }
+                            }.font(.caption2).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 3) {
+                            PrivacyText(value: account.netBalance.formatted(.currency(code: "GBP")))
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(account.isDebt ? .red : .primary)
+                            if !account.isDebt, let rate = account.interestRate, rate > 0 {
+                                PrivacyText(value: "\(account.accountType == "Premium Bonds" ? "Est. prizes:" : "Est. interest:") \((account.accountType == "Premium Bonds" ? projectedPremiumBondsPrize(account) : projectedReturn(account)).formatted(.currency(code: "GBP")))")
+                                    .font(.caption2).foregroundStyle(.green)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(folder.title)
     }
 }
 
@@ -1895,14 +1909,14 @@ private struct PropertyTabView: View {
     let onShowPension: () -> Void
     @State private var showingAdd = false
     @State private var sort: PropertySort = .value
+    @AppStorage("portfolioPropertyFolderOrder") private var propertyFolderOrderStorage = ""
+    private let categories = ["Property", "Vehicle", "Jewellery", "Other"]
     private var totalValue: Double { properties.reduce(0) { $0 + $1.currentValue } }
     private var totalDebt: Double { properties.filter { $0.category == "Property" }.reduce(0) { $0 + $1.mortgageBalance } }
     private var totalEquity: Double { properties.reduce(0) { $0 + $1.equity } }
-    private var sorted: [PropertyAsset] {
-        switch sort {
-        case .name: return properties.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        case .value: return properties.sorted { $0.equity > $1.equity }
-        }
+    private var orderedCategories: [String] {
+        let stored = propertyFolderOrderStorage.split(separator: "|").map(String.init)
+        return stored.filter { categories.contains($0) } + categories.filter { !stored.contains($0) }
     }
     var body: some View {
         NavigationStack {
@@ -1923,27 +1937,19 @@ private struct PropertyTabView: View {
                         points: snapshots.compactMap { point in point.propertyValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } })
                         .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 }
-                Section("Assets") {
-                    Picker("Sort by", selection: $sort) {
-                        ForEach(PropertySort.allCases) { option in Text(option.rawValue).tag(option) }
-                    }
-                    if sorted.isEmpty {
-                        ContentUnavailableView("No assets", systemImage: "house",
-                            description: Text("Add property, vehicles, jewellery and other valuables here."))
-                    }
-                    ForEach(sorted) { property in
-                        NavigationLink { PropertyDetailView(property: property) } label: {
-                            VStack(alignment: .leading, spacing: 5) {
-                                HStack {
-                                    Text(property.name).font(.subheadline.weight(.semibold))
-                                    Spacer()
-                                    PrivacyText(value: property.equity.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
-                                }
-                                PrivacyText(value: property.category == "Property"
-                                    ? "Property · Value \(property.currentValue.formatted(.currency(code: "GBP"))) · Debt \(property.mortgageBalance.formatted(.currency(code: "GBP")))"
-                                    : "\(property.category) · Asset value")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }.padding(.vertical, 4)
+                Section("Folders") {
+                    ForEach(orderedCategories, id: \.self) { category in
+                        let categoryAssets = properties.filter { $0.category == category }
+                        NavigationLink {
+                            PropertyCategoryFolderView(category: category, properties: categoryAssets, sort: $sort)
+                        } label: {
+                            PropertyFolderRow(category: category, properties: categoryAssets)
+                        }
+                        .draggable(category)
+                        .dropDestination(for: String.self) { draggedItems, _ in
+                            guard let dragged = draggedItems.first, dragged != category else { return false }
+                            propertyFolderOrderStorage = reorderedItems(orderedCategories, dragged: dragged, target: category).joined(separator: "|")
+                            return true
                         }
                     }
                 }
@@ -1956,6 +1962,66 @@ private struct PropertyTabView: View {
         }
     }
 }
+
+private struct PropertyFolderRow: View {
+    let category: String
+    let properties: [PropertyAsset]
+    private var total: Double { properties.reduce(0) { $0 + $1.equity } }
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "folder.fill").foregroundStyle(.secondary).font(.title2)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(category).font(.subheadline.weight(.semibold))
+                Text("\(properties.count) \(properties.count == 1 ? "item" : "items")")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            PrivacyText(value: total.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
+        }.padding(.vertical, 3)
+    }
+}
+
+private struct PropertyCategoryFolderView: View {
+    let category: String
+    let properties: [PropertyAsset]
+    @Binding var sort: PropertySort
+    private var sorted: [PropertyAsset] {
+        switch sort {
+        case .name: return properties.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        case .value: return properties.sorted { $0.equity > $1.equity }
+        }
+    }
+    var body: some View {
+        List {
+            Section {
+                Picker("Sort by", selection: $sort) {
+                    ForEach(PropertySort.allCases) { option in Text(option.rawValue).tag(option) }
+                }
+            }
+            if sorted.isEmpty {
+                ContentUnavailableView("No \(category.lowercased()) assets", systemImage: "folder",
+                    description: Text("Tap + on the Property screen to add an asset to this folder."))
+            }
+            ForEach(sorted) { property in
+                NavigationLink { PropertyDetailView(property: property) } label: {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack {
+                            Text(property.name).font(.subheadline.weight(.semibold))
+                            Spacer()
+                            PrivacyText(value: property.equity.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
+                        }
+                        PrivacyText(value: property.category == "Property"
+                            ? "Property · Value \(property.currentValue.formatted(.currency(code: "GBP"))) · Debt \(property.mortgageBalance.formatted(.currency(code: "GBP")))"
+                            : "\(property.category) · Asset value")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }.padding(.vertical, 4)
+                }
+            }
+        }
+        .navigationTitle(category)
+    }
+}
+
 private struct PropertyDetailView: View {
     @Environment(\.portfolioNumbersHidden) private var numbersHidden
     @Environment(\.modelContext) private var modelContext
