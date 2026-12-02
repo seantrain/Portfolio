@@ -620,7 +620,15 @@ private struct OverviewTabView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("TOTAL NET WORTH").font(.caption.weight(.bold)).tracking(1.1).foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            Text("TOTAL NET WORTH").font(.caption.weight(.bold)).tracking(1.1).foregroundStyle(.secondary)
+                            if isNumbersHidden {
+                                Image(systemName: "eye.slash.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityLabel("Privacy mode enabled")
+                            }
+                        }
                         Button {
                             if isNumbersHidden { onUnlockNumbers() } else { isNumbersHidden = true }
                         } label: {
