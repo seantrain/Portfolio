@@ -2186,7 +2186,7 @@ private struct CashInterestPaymentsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @State private var showingAdd = false
-    @Query(sort: \\CashInterestPayment.date, order: .reverse) private var payments: [CashInterestPayment]
+    @Query(sort: \CashInterestPayment.date, order: .reverse) private var payments: [CashInterestPayment]
     var body: some View {
         NavigationStack {
             List {
