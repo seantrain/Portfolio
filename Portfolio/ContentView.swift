@@ -340,9 +340,13 @@ struct ContentView: View {
             }
         }
         .onAppear {
+            PortfolioWidgetDataStore.setAppLockEnabled(appLockEnabled)
+            WidgetCenter.shared.reloadAllTimelines()
             if appLockEnabled && isLocked { authenticate() }
         }
         .onChange(of: appLockEnabled) { _, enabled in
+            PortfolioWidgetDataStore.setAppLockEnabled(enabled)
+            WidgetCenter.shared.reloadAllTimelines()
             isLocked = enabled
             if enabled { authenticate() }
             else { isAuthenticating = false }

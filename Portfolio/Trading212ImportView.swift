@@ -11,6 +11,7 @@ private enum Trading212ImportError: LocalizedError {
     case http(Int, String)
     case rateLimited
     case missingCredentials
+    case fileTooLarge
 
     var errorDescription: String? {
         switch self {
@@ -20,6 +21,7 @@ private enum Trading212ImportError: LocalizedError {
         case .http(let code, let message): return "Trading 212 API error (\(code)): \(message)"
         case .rateLimited: return "Trading 212 is still rate-limiting this account. Wait a minute or two before syncing again."
         case .missingCredentials: return "Enter your Trading 212 API key and secret."
+        case .fileTooLarge: return "The selected CSV is too large. Please choose a file smaller than 20 MB."
         }
     }
 }
@@ -88,31 +90,68 @@ private enum Trading212Keychain {
     }
 }
 
+private final class Trading212RedirectDelegate: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        guard let url = request.url,
+              url.scheme?.lowercased() == "https",
+              url.host?.lowercased() == "live.trading212.com",
+              url.port == nil || url.port == 443,
+              url.path.hasPrefix("/api/v0/equity/") else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
+    }
+}
+
 private struct Trading212APIClient {
     let apiKey: String
     let apiSecret: String
-    private let host = "https://live.trading212.com"
+    private static let host = URL(string: "https://live.trading212.com")!
+    private static let redirectDelegate = Trading212RedirectDelegate()
+    private static let session = URLSession(configuration: .ephemeral,
+                                             delegate: redirectDelegate,
+                                             delegateQueue: nil)
+    private static let maximumResponseBytes = 10 * 1024 * 1024
 
-    private func request(path: String) async throws -> Any {
-        guard let url = URL(string: path, relativeTo: URL(string: host)!) else {
+    private func validatedURL(for path: String) throws -> URL {
+        guard let url = URL(string: path, relativeTo: Self.host)?.absoluteURL,
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.scheme?.lowercased() == "https",
+              components.host?.lowercased() == "live.trading212.com",
+              components.port == nil || components.port == 443,
+              components.user == nil,
+              components.password == nil,
+              components.fragment == nil,
+              let decodedPath = components.percentEncodedPath.removingPercentEncoding,
+              decodedPath.hasPrefix("/api/v0/equity/"),
+              !decodedPath.contains("\\"),
+              !decodedPath.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else {
             throw Trading212ImportError.invalidResponse
         }
+        return url
+    }
 
+    private func request(path: String) async throws -> Any {
+        let url = try validatedURL(for: path)
         for attempt in 0...4 {
-            var request = URLRequest(url: url)
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
             request.httpMethod = "GET"
             let credentials = Data("\(apiKey):\(apiSecret)".utf8).base64EncodedString()
             request.setValue("Basic \(credentials)", forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Accept")
 
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
+            let (data, response) = try await Self.session.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  data.count <= Self.maximumResponseBytes else {
                 throw Trading212ImportError.invalidResponse
             }
 
             if http.statusCode == 429 {
                 guard attempt < 4 else { throw Trading212ImportError.rateLimited }
-
                 let resetTimestamp = http.value(forHTTPHeaderField: "x-ratelimit-reset").flatMap(Double.init)
                 let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
                 let delay: TimeInterval
@@ -123,25 +162,28 @@ private struct Trading212APIClient {
                 } else {
                     delay = min(pow(2, Double(attempt + 1)), 30)
                 }
-
                 try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 continue
             }
 
             guard (200...299).contains(http.statusCode) else {
-                let message = String(data: data, encoding: .utf8) ?? "Request failed"
-                throw Trading212ImportError.http(http.statusCode, String(message.prefix(300)))
+                // Do not display or retain server-provided error bodies that may contain sensitive data.
+                throw Trading212ImportError.http(http.statusCode, "The API request was rejected.")
             }
             return try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
         }
-
         throw Trading212ImportError.rateLimited
     }
+
     private func fetchPages(_ initialPath: String) async throws -> [[String: Any]] {
         var nextPath: String? = initialPath
         var collected: [[String: Any]] = []
         var pageCount = 0
-        while let path = nextPath, pageCount < 200 {
+        var visitedPaths = Set<String>()
+        while let path = nextPath {
+            guard pageCount < 200, visitedPaths.insert(path).inserted else {
+                throw Trading212ImportError.invalidResponse
+            }
             pageCount += 1
             let payload = try await request(path: path)
             if let object = payload as? [String: Any] {
@@ -325,7 +367,7 @@ struct Trading212ImportView: View {
                     }
                 } else {
                     Section("Trading 212 API · read-only") {
-                        TextField("API key", text: $apiKey)
+                        SecureField("API key", text: $apiKey)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                         SecureField("API secret", text: $apiSecret)
@@ -420,7 +462,12 @@ struct Trading212ImportView: View {
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         do {
-            let data = try Data(contentsOf: url)
+            if let fileSize = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+               fileSize > 20 * 1024 * 1024 {
+                throw Trading212ImportError.fileTooLarge
+            }
+            let data = try Data(contentsOf: url, options: [.mappedIfSafe])
+            guard data.count <= 20 * 1024 * 1024 else { throw Trading212ImportError.fileTooLarge }
             let csvText = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
             guard let csvText else { throw Trading212ImportError.invalidCSV }
             let rows = try Trading212CSV.rows(from: csvText)

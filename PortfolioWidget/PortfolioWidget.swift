@@ -7,12 +7,13 @@ private struct PortfolioOverviewEntry: TimelineEntry {
     let dailyChange: Double?
     let dailyChangePercent: Double?
     let lastUpdated: Date?
+    let isAppLockEnabled: Bool
 }
 
 private struct PortfolioOverviewProvider: TimelineProvider {
     func placeholder(in context: Context) -> PortfolioOverviewEntry {
         PortfolioOverviewEntry(date: .now, totalValue: 250_000, dailyChange: 1_250,
-                               dailyChangePercent: 0.5, lastUpdated: .now)
+                               dailyChangePercent: 0.5, lastUpdated: .now, isAppLockEnabled: false)
     }
     func getSnapshot(in context: Context, completion: @escaping (PortfolioOverviewEntry) -> Void) {
         completion(makeEntry())
@@ -25,7 +26,8 @@ private struct PortfolioOverviewProvider: TimelineProvider {
         return PortfolioOverviewEntry(date: .now, totalValue: stored.totalValue,
                                       dailyChange: stored.dailyChange,
                                       dailyChangePercent: stored.dailyChangePercent,
-                                      lastUpdated: stored.updatedAt)
+                                      lastUpdated: stored.updatedAt,
+                                      isAppLockEnabled: stored.isAppLockEnabled)
     }
 }
 
@@ -38,10 +40,20 @@ private struct PortfolioOverviewWidgetView: View {
                 Text("PORTFOLIO").font(.caption.weight(.bold)).tracking(1).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             }
-            Text(entry.totalValue, format: .currency(code: "GBP").precision(.fractionLength(0)))
-                .font(.system(size: 29, weight: .bold, design: .rounded))
-                .minimumScaleFactor(0.65).lineLimit(1)
-            if let change = entry.dailyChange, let percent = entry.dailyChangePercent {
+            if entry.isAppLockEnabled {
+                Text("Open Portfolio to view values")
+                    .font(.headline)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+            } else {
+                Text(entry.totalValue, format: .currency(code: "GBP").precision(.fractionLength(0)))
+                    .font(.system(size: 29, weight: .bold, design: .rounded))
+                    .minimumScaleFactor(0.65).lineLimit(1)
+            }
+            if entry.isAppLockEnabled {
+                Text("Values hidden while app lock is enabled")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if let change = entry.dailyChange, let percent = entry.dailyChangePercent {
                 HStack(spacing: 5) {
                     Image(systemName: change >= 0 ? "arrow.up.right" : "arrow.down.right")
                     Text(change, format: .currency(code: "GBP").sign(strategy: .always()))
