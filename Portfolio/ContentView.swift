@@ -1315,12 +1315,14 @@ private struct HoldingSectionView: View {
                                     PrivacyText(value: allTimeDividendTotal.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
                                     Text("All-time dividends").font(.caption2).foregroundStyle(.secondary)
                                 }
-                                Button { showingDividendCalendar = true } label: {
-                                    Image(systemName: "calendar").font(.title3)
+                                if !numbersHidden {
+                                    Button { showingDividendCalendar = true } label: {
+                                        Image(systemName: "calendar").font(.title3)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .accessibilityLabel("Open dividend calendar")
+                                    .accessibilityHint("Shows upcoming ex-dividend and payment dates for held stocks")
                                 }
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel("Open dividend calendar")
-                                .accessibilityHint("Shows upcoming ex-dividend and payment dates for held stocks")
                             }.padding(.top, 4)
                         }
                     }.padding(.vertical, 6)
@@ -1572,31 +1574,30 @@ private struct HoldingDetailView: View {
                 LabeledContent("Profit / loss") { PrivacyText(value: holding.profitLoss.formatted(.currency(code: "GBP"))) }
                 LabeledContent("Return") { PrivacyText(value: holding.profitLossPercentage.formatted(.number.precision(.fractionLength(2))) + "%") }
             }
-            Section {
-                if !numbersHidden {
+            if !numbersHidden {
+                Section {
                     Button { showingTransactionForm = true } label: { Label("Add transaction", systemImage: "plus.circle") }
-                }
-                if transactions.isEmpty {
-                    Text("No transactions recorded for this holding.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                } else {
-                    ForEach(transactions) { transaction in
-                        Button { editingTransaction = transaction } label: {
-                            TransactionHistoryRow(transaction: transaction)
+                    if transactions.isEmpty {
+                        Text("No transactions recorded for this holding.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(transactions) { transaction in
+                            Button { editingTransaction = transaction } label: {
+                                TransactionHistoryRow(transaction: transaction)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(numbersHidden)
+                        .onDelete(perform: deleteTransactions)
                     }
-                    .onDelete(perform: deleteTransactions)
+                } header: {
+                    HStack {
+                        Text("Transaction history")
+                        Spacer()
+                        Text("\(transactions.count)").font(.caption).foregroundStyle(.secondary)
+                    }
+                } footer: {
+                    Text("Transaction records are historical entries. They do not change the holding's current units or valuation.")
                 }
-            } header: {
-                HStack {
-                    Text("Transaction history")
-                    Spacer()
-                    Text("\(transactions.count)").font(.caption).foregroundStyle(.secondary)
-                }
-            } footer: {
-                Text("Transaction records are historical entries. They do not change the holding's current units or valuation.")
             }
             if holding.assetType != "Crypto" {
                 Section("Dividends") {
@@ -2194,6 +2195,7 @@ private struct AddHoldingView: View {
 }
 
 private struct CashTabView: View {
+    @Environment(\.portfolioNumbersHidden) private var numbersHidden
     let accounts: [CashAccount]
     let snapshots: [PortfolioSnapshot]
     let onShowPension: () -> Void
@@ -2351,8 +2353,10 @@ private struct CashTabView: View {
                         HStack(spacing: 10) {
                             PrivacyText(value: projectedInterest.formatted(.currency(code: "GBP")))
                                 .font(.title3.weight(.semibold)).foregroundStyle(.green)
-                            Button { showingInterestPayments = true } label: { Image(systemName: "plus.circle.fill").font(.title3) }
-                                .buttonStyle(.borderless).accessibilityLabel("Record cash interest payment")
+                            if !numbersHidden {
+                                Button { showingInterestPayments = true } label: { Image(systemName: "plus.circle.fill").font(.title3) }
+                                    .buttonStyle(.borderless).accessibilityLabel("Record cash interest payment")
+                            }
                         }
                         if projectedPremiumBondsPrizes > 0 {
                             PrivacyText(value: "Plus estimated Premium Bonds prize value: \(projectedPremiumBondsPrizes.formatted(.currency(code: "GBP")))")
