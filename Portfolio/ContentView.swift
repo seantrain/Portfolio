@@ -1227,6 +1227,7 @@ private struct HoldingSectionView: View {
     @AppStorage("portfolio.sort.holdings.stocksISA") private var stocksISASortRawValue = HoldingSort.name.rawValue
     @AppStorage("portfolio.sort.holdings.crypto") private var cryptoSortRawValue = HoldingSort.name.rawValue
     @Query private var allDividends: [DividendPayment]
+    @Environment(\\.portfolioNumbersHidden) private var numbersHidden
 
     private var sortRawValue: String {
         get {
@@ -1386,7 +1387,7 @@ private struct HoldingSectionView: View {
                     .disabled(isRefreshing)
                     .accessibilityLabel("Refresh prices")
                 }
-                if allowImport {
+                if allowImport && !numbersHidden {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { showingImport = true } label: { Image(systemName: "square.and.arrow.down") }
                             .accessibilityLabel("Import account data")
