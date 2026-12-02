@@ -4,6 +4,7 @@ import Charts
 import WidgetKit
 import LocalAuthentication
 import UserNotifications
+import UniformTypeIdentifiers
 
 
 
@@ -23,9 +24,7 @@ private struct PrivacyText: View {
     let value: String
 
     var body: some View {
-        Text(numbersHidden ? String(value.map { character in
-            character.unicodeScalars.allSatisfy { CharacterSet.decimalDigits.contains($0) } ? "*" : String(character)
-        }.joined()) : value)
+        Text(numbersHidden ? "••••••••" : value)
     }
 }
 
@@ -346,9 +345,11 @@ struct ContentView: View {
         let stored = tabOrderStorage.split(separator: "|").compactMap { value -> PortfolioTab? in
             PortfolioTab(rawValue: String(value) == "Stocks ISA" ? "ISAs" : String(value))
         }
-        return stored.filter { $0 != .pension } + PortfolioTab.allCases.filter { $0 != .pension && !stored.contains($0) }
+        let valid = stored.isEmpty ? PortfolioTab.defaultOrder.compactMap(PortfolioTab.init(rawValue:)) : stored
+        return Array(([.overview] + valid.filter { $0 != .overview }).prefix(6))
     }
 
+    private var hiddenTabs: [PortfolioTab] { PortfolioTab.allCases.filter { !orderedTabs.contains($0) && $0 != .overview } }
     private var investmentValue: Double { holdings.reduce(0) { $0 + $1.marketValue } }
     private var cashValue: Double { cashAccounts.reduce(0) { $0 + $1.netBalance } }
     private var propertyEquity: Double { properties.reduce(0) { $0 + $1.equity } }
@@ -450,7 +451,7 @@ struct ContentView: View {
             OverviewTabView(holdings: holdings, cashAccounts: cashAccounts, properties: properties,
                             snapshots: snapshots, totalValue: totalValue, pensionValue: pensionValue, isRefreshing: isRefreshing,
                             isNumbersHidden: $isNumbersHidden, onUnlockNumbers: authenticateNumbers,
-                            refreshAction: { await refreshPrices(force: true) }, onShowPension: { selectedTab = .pension })
+                            refreshAction: { await refreshPrices(force: true) }, hiddenTabs: hiddenTabs, onSelectTab: { selectedTab = $0 })
         case .stocks:
             HoldingSectionView(title: tab.rawValue, account: "Stocks GIA", holdings: holdings,
                                snapshots: snapshots, allowImport: true, accountType: "Stocks GIA",
@@ -586,10 +587,11 @@ struct ContentView: View {
 }
 
 private struct MoreMenuButton: View {
-    let onShowPension: () -> Void
+    let hiddenTabs: [PortfolioTab]
+    let onSelectTab: (PortfolioTab) -> Void
     var body: some View {
         Menu {
-            Button(action: onShowPension) { Label("Pension", systemImage: "banknote") }
+            ForEach(hiddenTabs) { tab in Button { onSelectTab(tab) } label: { Label(tab.rawValue, systemImage: tab.symbol) } }
         } label: {
             Image(systemName: "ellipsis.circle")
         }
@@ -627,7 +629,8 @@ private struct OverviewTabView: View {
     @Binding var isNumbersHidden: Bool
     let onUnlockNumbers: () -> Void
     let refreshAction: () async -> Void
-    let onShowPension: () -> Void
+    let hiddenTabs: [PortfolioTab]
+    let onSelectTab: (PortfolioTab) -> Void
     @State private var showingSettings = false
     private let orderedOverviewSections = ["netWorth", "liquidAssets", "breakdown", "history"]
     private var stocks: Double { holdings.filter { $0.assetType != "Crypto" && $0.accountType != "Stocks ISA" }.reduce(0) { $0 + $1.marketValue } }
@@ -670,7 +673,7 @@ private struct OverviewTabView: View {
                     Button { showingSettings = true } label: { Image(systemName: "gearshape") }
                         .accessibilityLabel("Settings")
                 }
-                ToolbarItem(placement: .topBarTrailing) { MoreMenuButton(onShowPension: onShowPension) }
+                ToolbarItem(placement: .topBarTrailing) { MoreMenuButton(hiddenTabs: hiddenTabs, onSelectTab: onSelectTab) }
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
                         Task { await refreshAction() }
@@ -886,6 +889,47 @@ private struct PensionValueFormView: View {
     }
 }
 
+private struct PortfolioExportDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    var data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
+private struct PortfolioBackup: Codable {
+    struct HoldingRecord: Codable { var name:String;var symbol:String;var assetType:String;var units:Double;var averageBuyPrice:Double;var currentPrice:Double;var currency:String;var updatedAt:Date;var externalSource:String?;var externalID:String?;var accountType:String?;var platformName:String?;var manualValue:Double?;init(_ x:Holding){name=x.name;symbol=x.symbol;assetType=x.assetType;units=x.units;averageBuyPrice=x.averageBuyPrice;currentPrice=x.currentPrice;currency=x.currency;updatedAt=x.updatedAt;externalSource=x.externalSource;externalID=x.externalID;accountType=x.accountType;platformName=x.platformName;manualValue=x.manualValue}}
+    struct TransactionRecord: Codable {var holdingSymbol:String;var holdingName:String;var type:String;var date:Date;var units:Double;var unitPrice:Double;var fee:Double;var cashAmount:Double;var realisedProfitLoss:Double;var notes:String;var importSource:String?;var importID:String?;init(_ x:PortfolioTransaction){holdingSymbol=x.holdingSymbol;holdingName=x.holdingName;type=x.type;date=x.date;units=x.units;unitPrice=x.unitPrice;fee=x.fee;cashAmount=x.cashAmount;realisedProfitLoss=x.realisedProfitLoss;notes=x.notes;importSource=x.importSource;importID=x.importID}}
+    struct SnapshotRecord: Codable {var capturedAt:Date;var totalValue:Double;var totalCostBasis:Double;var stocksValue:Double?;var stocksISAValue:Double?;var cashValue:Double?;var cryptoValue:Double?;var propertyValue:Double?;var pensionValue:Double?;init(_ x:PortfolioSnapshot){capturedAt=x.capturedAt;totalValue=x.totalValue;totalCostBasis=x.totalCostBasis;stocksValue=x.stocksValue;stocksISAValue=x.stocksISAValue;cashValue=x.cashValue;cryptoValue=x.cryptoValue;propertyValue=x.propertyValue;pensionValue=x.pensionValue}}
+    struct CashRecord: Codable {var name:String;var balance:Double;var accountType:String;var interestRate:Double?;var maturityDate:Date?;var interestCalculation:String?;var interestPaymentDate:Date?;var monthlyDeposit:Double?;var openedDate:Date?;var numberOfDeposits:Int?;var updatedAt:Date;init(_ x:CashAccount){name=x.name;balance=x.balance;accountType=x.accountType;interestRate=x.interestRate;maturityDate=x.maturityDate;interestCalculation=x.interestCalculation;interestPaymentDate=x.interestPaymentDate;monthlyDeposit=x.monthlyDeposit;openedDate=x.openedDate;numberOfDeposits=x.numberOfDeposits;updatedAt=x.updatedAt}}
+    struct PropertyRecord: Codable {var assetID:UUID;var name:String;var category:String;var currentValue:Double;var mortgageBalance:Double;var updatedAt:Date;init(_ x:PropertyAsset){assetID=x.assetID;name=x.name;category=x.category;currentValue=x.currentValue;mortgageBalance=x.mortgageBalance;updatedAt=x.updatedAt}}
+    struct AssetPaymentRecord: Codable {var assetID:UUID;var paymentType:String;var date:Date;var amount:Double;init(_ x:AssetPayment){assetID=x.assetID;paymentType=x.paymentType;date=x.date;amount=x.amount}}
+    struct PensionRecord: Codable {var name:String;var totalValue:Double;var updatedAt:Date;init(_ x:PensionBalance){name=x.name;totalValue=x.totalValue;updatedAt=x.updatedAt}}
+    struct PrizeRecord: Codable {var accountName:String;var month:Date;var expectedPrize:Double;var actualPrize:Double;var reinvested:Bool?;var recordedAt:Date;init(_ x:PremiumBondPrize){accountName=x.accountName;month=x.month;expectedPrize=x.expectedPrize;actualPrize=x.actualPrize;reinvested=x.reinvested;recordedAt=x.recordedAt}}
+    struct DividendRecord: Codable {var holdingSymbol:String;var holdingName:String;var accountType:String;var paymentDate:Date;var amount:Double;var notes:String;var externalID:String?;var importSource:String?;init(_ x:DividendPayment){holdingSymbol=x.holdingSymbol;holdingName=x.holdingName;accountType=x.accountType;paymentDate=x.paymentDate;amount=x.amount;notes=x.notes;externalID=x.externalID;importSource=x.importSource}}
+    struct InterestRecord: Codable {var date:Date;var amount:Double;init(_ x:CashInterestPayment){date=x.date;amount=x.amount}}
+    var version:Int=1
+    var holdings:[HoldingRecord];var transactions:[TransactionRecord];var snapshots:[SnapshotRecord];var cashAccounts:[CashRecord];var properties:[PropertyRecord];var assetPayments:[AssetPaymentRecord];var pensions:[PensionRecord];var prizes:[PrizeRecord];var dividends:[DividendRecord];var interestPayments:[InterestRecord]
+    static func make(from c:ModelContext)throws->Data {
+        let p=PortfolioBackup(holdings:try c.fetch(FetchDescriptor<Holding>()).map(HoldingRecord.init),transactions:try c.fetch(FetchDescriptor<PortfolioTransaction>()).map(TransactionRecord.init),snapshots:try c.fetch(FetchDescriptor<PortfolioSnapshot>()).map(SnapshotRecord.init),cashAccounts:try c.fetch(FetchDescriptor<CashAccount>()).map(CashRecord.init),properties:try c.fetch(FetchDescriptor<PropertyAsset>()).map(PropertyRecord.init),assetPayments:try c.fetch(FetchDescriptor<AssetPayment>()).map(AssetPaymentRecord.init),pensions:try c.fetch(FetchDescriptor<PensionBalance>()).map(PensionRecord.init),prizes:try c.fetch(FetchDescriptor<PremiumBondPrize>()).map(PrizeRecord.init),dividends:try c.fetch(FetchDescriptor<DividendPayment>()).map(DividendRecord.init),interestPayments:try c.fetch(FetchDescriptor<CashInterestPayment>()).map(InterestRecord.init))
+        let e=JSONEncoder();e.dateEncodingStrategy = .iso8601;return try e.encode(p)
+    }
+    static func restore(data:Data,into c:ModelContext)throws {
+        let d=JSONDecoder();d.dateDecodingStrategy = .iso8601;let p=try d.decode(PortfolioBackup.self,from:data);guard p.version == 1 else {throw CocoaError(.fileReadCorruptFile)}
+        for x in try c.fetch(FetchDescriptor<Holding>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<PortfolioTransaction>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<PortfolioSnapshot>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<CashAccount>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<PropertyAsset>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<AssetPayment>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<PensionBalance>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<PremiumBondPrize>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<DividendPayment>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<CashInterestPayment>()){c.delete(x)}
+        for r in p.holdings {let x=Holding(name:r.name,symbol:r.symbol,assetType:r.assetType,units:r.units,averageBuyPrice:r.averageBuyPrice,currentPrice:r.currentPrice,currency:r.currency,externalSource:r.externalSource,externalID:r.externalID,accountType:r.accountType,platformName:r.platformName);x.updatedAt=r.updatedAt;x.manualValue=r.manualValue;c.insert(x)}
+        for r in p.transactions {c.insert(PortfolioTransaction(holdingSymbol:r.holdingSymbol,holdingName:r.holdingName,type:r.type,date:r.date,units:r.units,unitPrice:r.unitPrice,fee:r.fee,cashAmount:r.cashAmount,realisedProfitLoss:r.realisedProfitLoss,notes:r.notes,importSource:r.importSource,importID:r.importID))}
+        for r in p.snapshots {c.insert(PortfolioSnapshot(capturedAt:r.capturedAt,totalValue:r.totalValue,totalCostBasis:r.totalCostBasis,stocksValue:r.stocksValue,stocksISAValue:r.stocksISAValue,cashValue:r.cashValue,cryptoValue:r.cryptoValue,propertyValue:r.propertyValue,pensionValue:r.pensionValue))}
+        for r in p.cashAccounts {let x=CashAccount(name:r.name,balance:r.balance,accountType:r.accountType,interestRate:r.interestRate,maturityDate:r.maturityDate);x.interestCalculation=r.interestCalculation;x.interestPaymentDate=r.interestPaymentDate;x.monthlyDeposit=r.monthlyDeposit;x.openedDate=r.openedDate;x.numberOfDeposits=r.numberOfDeposits;x.updatedAt=r.updatedAt;c.insert(x)}
+        for r in p.properties {let x=PropertyAsset(name:r.name,currentValue:r.currentValue,mortgageBalance:r.mortgageBalance,category:r.category);x.assetID=r.assetID;x.updatedAt=r.updatedAt;c.insert(x)}
+        for r in p.assetPayments {c.insert(AssetPayment(assetID:r.assetID,paymentType:r.paymentType,date:r.date,amount:r.amount))}
+        for r in p.pensions {let x=PensionBalance(name:r.name,totalValue:r.totalValue);x.updatedAt=r.updatedAt;c.insert(x)}
+        for r in p.prizes {let x=PremiumBondPrize(accountName:r.accountName,month:r.month,expectedPrize:r.expectedPrize,actualPrize:r.actualPrize,reinvested:r.reinvested ?? false);x.recordedAt=r.recordedAt;c.insert(x)}
+        for r in p.dividends {c.insert(DividendPayment(holdingSymbol:r.holdingSymbol,holdingName:r.holdingName,accountType:r.accountType,paymentDate:r.paymentDate,amount:r.amount,notes:r.notes,externalID:r.externalID,importSource:r.importSource))}
+        for r in p.interestPayments {c.insert(CashInterestPayment(date:r.date,amount:r.amount))}
+        try c.save()
+    }
+}
+
 private struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -905,6 +949,10 @@ private struct SettingsView: View {
     @State private var editableTabOrder = PortfolioTab.defaultOrder
     @State private var showingDeleteConfirmation = false
     @State private var notificationPermissionGranted = true
+    @State private var showingImport = false
+    @State private var exportDocument: PortfolioExportDocument?
+    @State private var showingExport = false
+    @State private var showingImportError = false
 
     private var reminderTime: Binding<Date> {
         Binding(get: {
@@ -964,21 +1012,29 @@ private struct SettingsView: View {
                     Text("The app locks whenever it is closed or moved to the background. Your iPhone passcode is used if Face ID is unavailable.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                Section {
-                    ForEach(editableTabOrder, id: \.self) { tab in
+                Section("Bottom navigation") {
+                    ForEach(PortfolioTab.allCases) { tab in
                         HStack {
-                            Image(systemName: PortfolioTab(rawValue: tab)?.symbol ?? "circle").foregroundStyle(.secondary)
-                            Text(tab)
+                            Image(systemName: tab.symbol).foregroundStyle(.secondary)
+                            Text(tab.rawValue)
+                            Spacer()
+                            if tab == .overview { Text("Always shown").font(.caption).foregroundStyle(.secondary) }
+                            else {
+                                Button {
+                                    if editableTabOrder.contains(tab.rawValue) { editableTabOrder.removeAll { $0 == tab.rawValue } }
+                                    else if editableTabOrder.count < 6 { editableTabOrder.append(tab.rawValue) }
+                                    tabOrderStorage = editableTabOrder.joined(separator: "|")
+                                } label: { Image(systemName: editableTabOrder.contains(tab.rawValue) ? "checkmark.circle.fill" : "plus.circle").foregroundStyle(editableTabOrder.contains(tab.rawValue) ? Color.accentColor : Color.secondary) }
+                                .buttonStyle(.plain).disabled(!editableTabOrder.contains(tab.rawValue) && editableTabOrder.count >= 6)
+                            }
                         }
                     }
-                    .onMove { source, destination in
-                        editableTabOrder.move(fromOffsets: source, toOffset: destination)
-                        tabOrderStorage = editableTabOrder.joined(separator: "|")
-                    }
-                } header: {
-                    Text("Tab order")
-                } footer: {
-                    Text("Tap Edit, then drag tabs into your preferred order. Overview can be moved too.")
+                    Text("\(editableTabOrder.count) of 6 sections selected. Overview is fixed.").font(.footnote).foregroundStyle(.secondary)
+                }
+                Section("Portfolio data") {
+                    Button("Export all data", systemImage: "square.and.arrow.up") { exportPortfolioData() }
+                    Button("Import data", systemImage: "square.and.arrow.down") { showingImport = true }
+                    Text("Backups include portfolio records and history, but never Keychain keys or secrets. Import replaces the current portfolio data.").font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("Portfolio history") {
                     LabeledContent("Saved snapshots", value: snapshots.count.formatted())
@@ -986,6 +1042,9 @@ private struct SettingsView: View {
                         .disabled(snapshots.isEmpty)
                 }
             }
+            .fileExporter(isPresented: $showingExport, document: exportDocument, contentType: .json, defaultFilename: "Portfolio-Backup") { _ in }
+            .fileImporter(isPresented: $showingImport, allowedContentTypes: [.json], allowsMultipleSelection: false) { result in importPortfolioData(result) }
+            .alert("Import failed", isPresented: $showingImportError) { Button("OK", role: .cancel) {} } message: { Text("The selected backup could not be imported. No existing data was changed.") }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -993,8 +1052,9 @@ private struct SettingsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .onAppear {
-                let stored = tabOrderStorage.split(separator: "|").map(String.init)
-                editableTabOrder = stored.count == PortfolioTab.defaultOrder.count ? stored : PortfolioTab.defaultOrder
+                let stored = tabOrderStorage.split(separator: "|").compactMap { PortfolioTab(rawValue: String($0)) }
+                editableTabOrder = Array(([.overview] + stored.filter { $0 != .overview }).prefix(6)).map(\.rawValue)
+                if editableTabOrder.isEmpty { editableTabOrder = PortfolioTab.defaultOrder }
                 Task { await refreshNotifications() }
             }
             .onChange(of: updateRemindersEnabled) { _, _ in Task { await refreshNotifications() } }
@@ -1018,6 +1078,17 @@ private struct SettingsView: View {
         }
     }
 
+    private func exportPortfolioData() {
+        do { exportDocument = PortfolioExportDocument(data: try PortfolioBackup.make(from: modelContext)); showingExport = true }
+        catch { showingImportError = true }
+    }
+    private func importPortfolioData(_ result: Result<[URL], Error>) {
+        do {
+            guard let url = try result.get().first else { return }
+            let accessed = url.startAccessingSecurityScopedResource(); defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            try PortfolioBackup.restore(data: Data(contentsOf: url), into: modelContext)
+        } catch { showingImportError = true }
+    }
     @MainActor
     private func refreshNotifications() async {
         notificationPermissionGranted = await PortfolioNotificationScheduler.requestPermission()

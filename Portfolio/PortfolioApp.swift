@@ -8,6 +8,6 @@ struct PortfolioApp: App {
             ContentView()
         }
         .modelContainer(for: [Holding.self, PortfolioTransaction.self, PortfolioSnapshot.self,
-                              CashAccount.self, PropertyAsset.self, AssetPayment.self, PensionBalance.self, PremiumBondPrize.self, DividendPayment.self])
+                              CashAccount.self, CashInterestPayment.self, PropertyAsset.self, AssetPayment.self, PensionBalance.self, PremiumBondPrize.self, DividendPayment.self])
     }
 }
