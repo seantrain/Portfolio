@@ -2102,7 +2102,7 @@ private struct CashTabView: View {
                 ToolbarItem(placement: .topBarTrailing) { Button { showingAdd = true } label: { Image(systemName: "plus") } }
             }
             .sheet(isPresented: $showingAdd) { CashAccountFormView() }
-            .sheet(isPresented: $showingInterestPayments) { CashInterestPaymentsView(payments: interestPayments) }
+            .sheet(isPresented: $showingInterestPayments) { CashInterestPaymentsView() }
         }
     }
 }
@@ -2180,16 +2180,15 @@ private struct CashInterestPaymentsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @State private var showingAdd = false
-    let payments: [CashInterestPayment]
-    private var sortedPayments: [CashInterestPayment] { payments.sorted { $0.date > $1.date } }
+    @Query(sort: \\CashInterestPayment.date, order: .reverse) private var payments: [CashInterestPayment]
     var body: some View {
         NavigationStack {
             List {
-                if sortedPayments.isEmpty { ContentUnavailableView("No interest payments", systemImage: "sterlingsign.circle", description: Text("Record interest as it is paid.")) }
-                ForEach(sortedPayments) { payment in
+                if payments.isEmpty { ContentUnavailableView("No interest payments", systemImage: "sterlingsign.circle", description: Text("Record interest as it is paid.")) }
+                ForEach(payments) { payment in
                     HStack { Text(payment.date.formatted(date: .abbreviated, time: .omitted)); Spacer(); Text(payment.amount.formatted(.currency(code: "GBP"))).fontWeight(.semibold) }
                 }
-                .onDelete { offsets in for index in offsets { modelContext.delete(sortedPayments[index]) }; try? modelContext.save() }
+                .onDelete { offsets in for index in offsets where payments.indices.contains(index) { modelContext.delete(payments[index]) }; try? modelContext.save() }
             }
             .navigationTitle("Cash interest payments")
             .toolbar {
@@ -2206,15 +2205,17 @@ private struct CashInterestPaymentFormView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var date = Date.now
     @State private var amount = ""
+    @State private var saveError: String?
     var body: some View {
         NavigationStack {
             Form { DatePicker("Payment date", selection: $date, displayedComponents: .date); TextField("Interest received (£)", text: $amount).keyboardType(.decimalPad) }
             .navigationTitle("Record interest")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { if let value = Double(amount), value > 0 { modelContext.insert(CashInterestPayment(date: date, amount: value)); try? modelContext.save(); dismiss() } }.disabled((Double(amount) ?? 0) <= 0) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { if let value = Double(amount), value > 0 { modelContext.insert(CashInterestPayment(date: date, amount: value)); do { try modelContext.save(); dismiss() } catch { saveError = error.localizedDescription } } }.disabled((Double(amount) ?? 0) <= 0) }
             }
         }
+        .alert("Could not save interest payment", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) { Button("OK", role: .cancel) { saveError = nil } } message: { Text(saveError ?? "Please try again.") }
     }
 }
 private struct PremiumBondPrizeFormView: View {
