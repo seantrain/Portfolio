@@ -137,6 +137,7 @@ private struct PortfolioHistoryPoint: Identifiable {
     var id: Date { date }
 }
 private struct PortfolioHistoryChart: View {
+    @Environment(\.portfolioNumbersHidden) private var numbersHidden
     let title: String
     let points: [PortfolioHistoryPoint]
     @State private var selectedRange: HistoryRange = .all
@@ -179,7 +180,11 @@ private struct PortfolioHistoryChart: View {
                 .chartYScale(domain: yDomain)
                 .chartYAxis {
                     AxisMarks(position: .leading) {
-                        AxisValueLabel(format: .currency(code: "GBP").precision(.fractionLength(0)))
+                        if numbersHidden {
+                            AxisValueLabel { Text("****") }
+                        } else {
+                            AxisValueLabel(format: .currency(code: "GBP").precision(.fractionLength(0)))
+                        }
                     }
                 }
                 .frame(height: 190)
@@ -1159,6 +1164,7 @@ private struct HoldingRow: View {
 }
 
 private struct HoldingDetailView: View {
+    @Environment(\.portfolioNumbersHidden) private var numbersHidden
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @State private var showingEdit = false
@@ -1174,24 +1180,24 @@ private struct HoldingDetailView: View {
     var body: some View {
         List {
             Section("Position") {
-                LabeledContent("Market value", value: holding.marketValue.formatted(.currency(code: "GBP")))
-                if holding.units > 0 { LabeledContent("Units", value: holding.units.formatted()) }
+                LabeledContent("Market value") { PrivacyText(value: holding.marketValue.formatted(.currency(code: "GBP"))) }
+                if holding.units > 0 { LabeledContent("Units") { PrivacyText(value: holding.units.formatted()) } }
                 if holding.assetType != "Managed funds" || holding.units > 0 {
-                    LabeledContent("Average buy price", value: holding.averageBuyPrice.formatted(.currency(code: "GBP")))
-                    LabeledContent("Current price", value: holding.currentPrice.formatted(.currency(code: "GBP")))
+                    LabeledContent("Average buy price") { PrivacyText(value: holding.averageBuyPrice.formatted(.currency(code: "GBP"))) }
+                    LabeledContent("Current price") { PrivacyText(value: holding.currentPrice.formatted(.currency(code: "GBP"))) }
                 }
-                LabeledContent("Cost basis", value: holding.costBasis.formatted(.currency(code: "GBP")))
+                LabeledContent("Cost basis") { PrivacyText(value: holding.costBasis.formatted(.currency(code: "GBP"))) }
                 LabeledContent("Account", value: holding.assetType == "Crypto" ? "Crypto" : (holding.accountType ?? "Stocks GIA"))
                 LabeledContent(holding.assetType == "Crypto" ? "Exchange / wallet" : "Brokerage",
                                value: holding.platformName?.isEmpty == false ? holding.platformName! : "Unassigned")
             }
             Section("Performance") {
-                LabeledContent("Profit / loss", value: holding.profitLoss.formatted(.currency(code: "GBP")))
-                LabeledContent("Return", value: holding.profitLossPercentage.formatted(.number.precision(.fractionLength(2))) + "%")
+                LabeledContent("Profit / loss") { PrivacyText(value: holding.profitLoss.formatted(.currency(code: "GBP"))) }
+                LabeledContent("Return") { PrivacyText(value: holding.profitLossPercentage.formatted(.number.precision(.fractionLength(2))) + "%") }
             }
             if holding.assetType != "Crypto" {
                 Section("Dividends") {
-                    LabeledContent("Total received", value: totalDividends.formatted(.currency(code: "GBP")))
+                    LabeledContent("Total received") { PrivacyText(value: totalDividends.formatted(.currency(code: "GBP"))) }
                     Button { showingDividendForm = true } label: { Label("Record dividend", systemImage: "plus.circle") }
                     ForEach(dividends) { dividend in
                         HStack {
@@ -1204,7 +1210,7 @@ private struct HoldingDetailView: View {
                 }
             }
             Section {
-                Button("Edit holding") { showingEdit = true }
+                if !numbersHidden { Button("Edit holding") { showingEdit = true } }
                 Button("Delete holding", role: .destructive) {
                     modelContext.delete(holding)
                     dismiss()
@@ -1816,6 +1822,7 @@ private struct PropertyTabView: View {
     }
 }
 private struct PropertyDetailView: View {
+    @Environment(\.portfolioNumbersHidden) private var numbersHidden
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @State private var showingEdit = false
@@ -1824,14 +1831,14 @@ private struct PropertyDetailView: View {
         List {
             Section("Valuation") {
                 LabeledContent("Category", value: property.category)
-                LabeledContent("Current value", value: property.currentValue.formatted(.currency(code: "GBP")))
+                LabeledContent("Current value") { PrivacyText(value: property.currentValue.formatted(.currency(code: "GBP"))) }
                 if property.category == "Property" {
-                    LabeledContent("Outstanding mortgage", value: property.mortgageBalance.formatted(.currency(code: "GBP")))
-                    LabeledContent("Net equity", value: property.equity.formatted(.currency(code: "GBP")))
+                    LabeledContent("Outstanding mortgage") { PrivacyText(value: property.mortgageBalance.formatted(.currency(code: "GBP"))) }
+                    LabeledContent("Net equity") { PrivacyText(value: property.equity.formatted(.currency(code: "GBP"))) }
                 }
             }
             Section {
-                Button("Edit property") { showingEdit = true }
+                if !numbersHidden { Button("Edit property") { showingEdit = true } }
                 Button("Delete property", role: .destructive) { modelContext.delete(property); dismiss() }
             }
         }
