@@ -457,6 +457,7 @@ struct Trading212ImportView: View {
             events += payload.dividends.compactMap { makeAPIEvent($0, forcedType: "Dividend") }
             events += payload.cashTransactions.compactMap { makeAPIEvent($0, forcedType: nil) }
             let result = try importEvents(events, source: apiSource + " API")
+            let dividendCount = syncAPIDividends(payload.dividends)
             let cashDetails = payload.summary["cash"] as? [String: Any] ?? [:]
             let cash = numeric(cashDetails, keys: ["availableToTrade"]) +
                 numeric(cashDetails, keys: ["inPies"]) +
@@ -464,10 +465,46 @@ struct Trading212ImportView: View {
             if cash > 0 {
                 upsertCashHolding(cash, source: apiSource)
             }
-            statusMessage = "API sync complete. \(holdingCount) open positions synchronised. " + result.summary
+            statusMessage = "API sync complete. \(holdingCount) open positions synchronised and \(dividendCount) dividends updated. " + result.summary
         } catch {
             statusMessage = error.localizedDescription
         }
+    }
+
+    @MainActor
+    private func syncAPIDividends(_ rows: [[String: Any]]) -> Int {
+        let existing = (try? modelContext.fetch(FetchDescriptor<DividendPayment>())) ?? []
+        var updated = 0
+        for row in rows {
+            guard let event = makeAPIEvent(row, forcedType: "Dividend"),
+                  !event.symbol.isEmpty, event.cashAmount > 0 else { continue }
+            let match = existing.first {
+                $0.externalID == event.id &&
+                $0.importSource == apiSource &&
+                $0.accountType == accountType
+            }
+            if let match {
+                match.holdingSymbol = event.symbol
+                match.holdingName = event.name.isEmpty ? event.symbol : event.name
+                match.paymentDate = event.date
+                match.amount = event.cashAmount
+                match.notes = event.notes
+            } else {
+                modelContext.insert(DividendPayment(
+                    holdingSymbol: event.symbol,
+                    holdingName: event.name.isEmpty ? event.symbol : event.name,
+                    accountType: accountType,
+                    paymentDate: event.date,
+                    amount: event.cashAmount,
+                    notes: event.notes,
+                    externalID: event.id,
+                    importSource: apiSource
+                ))
+            }
+            updated += 1
+        }
+        try? modelContext.save()
+        return updated
     }
 
     @MainActor
@@ -692,8 +729,8 @@ struct Trading212ImportView: View {
             ? accountCashImpact / quantity
             : instrumentPrice
         let fee = abs(numeric(fill, keys: ["fee", "fees", "commission"]))
-        let amount = abs(numeric(row, keys: ["amount", "total", "cashAmount", "dividend", "result"])) > 0
-            ? abs(numeric(row, keys: ["amount", "total", "cashAmount", "dividend", "result"]))
+        let amount = abs(numeric(row, keys: ["amount", "total", "cashAmount", "dividend", "dividendAmount", "grossAmount", "paidAmount", "result"])) > 0
+            ? abs(numeric(row, keys: ["amount", "total", "cashAmount", "dividend", "dividendAmount", "grossAmount", "paidAmount", "result"]))
             : abs(numeric(walletImpact, keys: ["netValue"]))
         var date = apiDate(fill, keys: ["filledAt", "dateTime", "paidOn", "time", "date", "createdAt", "timestamp"])
         if date.timeIntervalSince1970 < 1_000_000 {

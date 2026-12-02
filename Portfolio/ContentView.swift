@@ -149,12 +149,14 @@ final class PremiumBondPrize {
     var month: Date
     var expectedPrize: Double
     var actualPrize: Double
+    var reinvested: Bool? = nil
     var recordedAt: Date
-    init(accountName: String, month: Date, expectedPrize: Double, actualPrize: Double) {
+    init(accountName: String, month: Date, expectedPrize: Double, actualPrize: Double, reinvested: Bool = false) {
         self.accountName = accountName
         self.month = month
         self.expectedPrize = expectedPrize
         self.actualPrize = actualPrize
+        self.reinvested = reinvested
         self.recordedAt = .now
     }
 }
@@ -167,13 +169,17 @@ final class DividendPayment {
     var paymentDate: Date
     var amount: Double
     var notes: String
-    init(holdingSymbol: String, holdingName: String, accountType: String, paymentDate: Date = .now, amount: Double, notes: String = "") {
+    var externalID: String? = nil
+    var importSource: String? = nil
+    init(holdingSymbol: String, holdingName: String, accountType: String, paymentDate: Date = .now, amount: Double, notes: String = "", externalID: String? = nil, importSource: String? = nil) {
         self.holdingSymbol = holdingSymbol
         self.holdingName = holdingName
         self.accountType = accountType
         self.paymentDate = paymentDate
         self.amount = amount
         self.notes = notes
+        self.externalID = externalID
+        self.importSource = importSource
     }
 }
 
@@ -1012,8 +1018,6 @@ private struct CashTabView: View {
     let accounts: [CashAccount]
     let snapshots: [PortfolioSnapshot]
     @State private var showingAdd = false
-    @State private var showingPrizeForm = false
-    @Query private var prizeRecords: [PremiumBondPrize]
     @State private var sort: CashSort = .value
     private var total: Double { accounts.reduce(0) { $0 + $1.netBalance } }
     private var taxYearEnd: Date {
@@ -1111,34 +1115,6 @@ private struct CashTabView: View {
                             .font(.caption2).foregroundStyle(.secondary)
                     }.padding(.vertical, 6)
                 }
-                Section("Premium Bonds") {
-                    ForEach(accounts.filter { $0.accountType == "Premium Bonds" }) { account in
-                        let expected = account.balance * (account.interestRate ?? 0) / 100 / 12
-                        let records = prizeRecords.filter { $0.accountName == account.name }.sorted { $0.month > $1.month }
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(account.name).font(.subheadline.weight(.semibold))
-                                Spacer()
-                                Text("Expected \(expected, format: .currency(code: "GBP"))").font(.caption)
-                            }
-                            Button { showingPrizeForm = true } label: { Label("Record monthly winnings", systemImage: "plus.circle") }
-                                .font(.caption)
-                            ForEach(records) { record in
-                                HStack {
-                                    Text(record.month.formatted(.dateTime.month(.abbreviated).year()))
-                                    Spacer()
-                                    Text(record.actualPrize, format: .currency(code: "GBP"))
-                                    Text("vs \(record.expectedPrize, format: .currency(code: "GBP"))")
-                                        .foregroundStyle(.secondary)
-                                }.font(.caption)
-                            }
-                        }.padding(.vertical, 4)
-                    }
-                    if accounts.filter({ $0.accountType == "Premium Bonds" }).isEmpty {
-                        Text("Add a Premium Bonds account to track monthly prize winnings.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
                 Section {
                     PortfolioHistoryChart(title: "Cash value over time",
                         points: snapshots.compactMap { point in point.cashValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } })
@@ -1181,9 +1157,6 @@ private struct CashTabView: View {
             .navigationTitle("Cash")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showingAdd = true } label: { Image(systemName: "plus") } } }
             .sheet(isPresented: $showingAdd) { CashAccountFormView() }
-            .sheet(isPresented: $showingPrizeForm) {
-                PremiumBondPrizeFormView(accounts: accounts.filter { $0.accountType == "Premium Bonds" })
-            }
         }
     }
 }
@@ -1191,35 +1164,44 @@ private struct CashTabView: View {
 private struct PremiumBondPrizeFormView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    let accounts: [CashAccount]
-    @State private var selectedAccount = ""
+    let account: CashAccount
     @State private var month = Date.now
     @State private var actualPrize = ""
-    private var selected: CashAccount? { accounts.first { $0.name == selectedAccount } }
-    private var expectedPrize: Double { (selected?.balance ?? 0) * (selected?.interestRate ?? 0) / 100 / 12 }
+    @State private var reinvested = false
+    private var expectedPrize: Double { account.balance * (account.interestRate ?? 0) / 100 / 12 }
     var body: some View {
         NavigationStack {
             Form {
-                Picker("Premium Bonds account", selection: $selectedAccount) {
-                    ForEach(accounts) { Text($0.name).tag($0.name) }
-                }
                 DatePicker("Prize month", selection: $month, displayedComponents: .date)
                 LabeledContent("Expected prize", value: expectedPrize.formatted(.currency(code: "GBP")))
                 TextField("Actual winnings (£)", text: $actualPrize).keyboardType(.decimalPad)
+                Picker("Prize handling", selection: $reinvested) {
+                    Text("Paid out").tag(false)
+                    Text("Reinvested").tag(true)
+                }
+                .pickerStyle(.segmented)
+                if reinvested {
+                    Text("The winnings will be added to this Premium Bonds balance.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             }
             .navigationTitle("Record prize winnings")
-            .onAppear { selectedAccount = accounts.first?.name ?? "" }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        guard let value = Double(actualPrize), let selected else { return }
+                        guard let value = Double(actualPrize), value >= 0 else { return }
                         let parts = Calendar.current.dateComponents([.year, .month], from: month)
                         let monthStart = Calendar.current.date(from: parts)!
-                        modelContext.insert(PremiumBondPrize(accountName: selected.name, month: monthStart,
-                            expectedPrize: expectedPrize, actualPrize: value))
+                        modelContext.insert(PremiumBondPrize(accountName: account.name, month: monthStart,
+                            expectedPrize: expectedPrize, actualPrize: value, reinvested: reinvested))
+                        if reinvested {
+                            account.balance += value
+                            account.updatedAt = .now
+                        }
+                        try? modelContext.save()
                         dismiss()
-                    }.disabled(selected == nil || (Double(actualPrize) ?? -1) < 0)
+                    }.disabled((Double(actualPrize) ?? -1) < 0)
                 }
             }
         }
@@ -1230,7 +1212,15 @@ private struct CashAccountDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @State private var showingEdit = false
+    @State private var showingPrizeForm = false
+    @Query private var allPrizeRecords: [PremiumBondPrize]
     let account: CashAccount
+    private var prizeRecords: [PremiumBondPrize] {
+        allPrizeRecords.filter { $0.accountName == account.name }.sorted { $0.month > $1.month }
+    }
+    private var expectedMonthlyPrize: Double {
+        account.balance * (account.interestRate ?? 0) / 100 / 12
+    }
     var body: some View {
         List {
             Section("Account details") {
@@ -1253,6 +1243,32 @@ private struct CashAccountDetailView: View {
                     LabeledContent("Maturity date", value: maturity.formatted(date: .long, time: .omitted))
                 }
             }
+            if account.accountType == "Premium Bonds" {
+                Section("Prize tracking") {
+                    LabeledContent("Expected monthly prize", value: expectedMonthlyPrize.formatted(.currency(code: "GBP")))
+                    Button { showingPrizeForm = true } label: {
+                        Label("Record monthly prize", systemImage: "plus.circle")
+                    }
+                    if prizeRecords.isEmpty {
+                        Text("Record each month's winnings to compare actual prizes with the expected amount.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    ForEach(prizeRecords) { record in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(record.month.formatted(.dateTime.month(.abbreviated).year()))
+                                Spacer()
+                                Text(record.actualPrize, format: .currency(code: "GBP")).fontWeight(.semibold)
+                            }
+                            HStack {
+                                Text("Expected \(record.expectedPrize, format: .currency(code: "GBP"))")
+                                Spacer()
+                                Text(record.reinvested == true ? "Reinvested" : "Paid out")
+                            }.font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
             Section {
                 Button("Edit account") { showingEdit = true }
                 Button("Delete account", role: .destructive) { modelContext.delete(account); dismiss() }
@@ -1260,6 +1276,7 @@ private struct CashAccountDetailView: View {
         }
         .navigationTitle(account.name)
         .sheet(isPresented: $showingEdit) { CashAccountFormView(account: account) }
+        .sheet(isPresented: $showingPrizeForm) { PremiumBondPrizeFormView(account: account) }
     }
 }
 
