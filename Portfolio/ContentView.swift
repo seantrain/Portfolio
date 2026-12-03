@@ -254,6 +254,7 @@ final class CashAccount {
     var numberOfDeposits: Int? = nil
     var isaAllowanceAllocated: Double? = nil
     var isaAllowanceTaxYear: Int? = nil
+    var isClosed: Bool = false
     var updatedAt: Date
     var isDebt: Bool { ["Credit card", "Loan", "Overdraft"].contains(accountType) }
     var netBalance: Double { isDebt ? -abs(balance) : balance }
@@ -274,10 +275,12 @@ final class CashInterestPayment {
     var date: Date
     var amount: Double
     var notes: String = ""
-    init(date: Date = .now, amount: Double, notes: String = "") {
+    var accountName: String? = nil
+    init(date: Date = .now, amount: Double, notes: String = "", accountName: String? = nil) {
         self.date = date
         self.amount = amount
         self.notes = notes
+        self.accountName = accountName
     }
 }
 
@@ -409,7 +412,8 @@ struct ContentView: View {
         selectedTab = tab
     }
     private var investmentValue: Double { holdings.reduce(0) { $0 + $1.marketValue } }
-    private var cashValue: Double { cashAccounts.reduce(0) { $0 + $1.netBalance } }
+    private var activeCashAccounts: [CashAccount] { cashAccounts.filter { !$0.isClosed } }
+    private var cashValue: Double { activeCashAccounts.reduce(0) { $0 + $1.netBalance } }
     private var propertyEquity: Double { properties.reduce(0) { $0 + $1.equity } }
     private var pensionValue: Double { pensionBalances.reduce(0) { $0 + $1.totalValue } }
     private var totalValue: Double { investmentValue + cashValue + propertyEquity + pensionValue }
@@ -506,7 +510,7 @@ struct ContentView: View {
     private func tabContent(for tab: PortfolioTab) -> some View {
         switch tab {
         case .overview:
-            OverviewTabView(holdings: holdings, cashAccounts: cashAccounts, properties: properties,
+            OverviewTabView(holdings: holdings, cashAccounts: activeCashAccounts, properties: properties,
                             snapshots: snapshots, totalValue: totalValue, pensionValue: pensionValue, isRefreshing: isRefreshing,
                             isNumbersHidden: $isNumbersHidden, onUnlockNumbers: authenticateNumbers,
                             refreshAction: { await refreshPrices(force: true) }, hiddenTabs: hiddenTabs, onSelectTab: selectTab)
@@ -519,9 +523,9 @@ struct ContentView: View {
             HoldingSectionView(title: tab.rawValue, account: "Stocks ISA", holdings: holdings,
                                snapshots: snapshots, allowImport: true, accountType: "Stocks ISA",
                                isRefreshing: isRefreshing, refreshAction: { await refreshPrices(force: true) },
-                               onShowPension: { selectedTab = .pension }, cashISAAccounts: cashAccounts.filter { ["Cash ISA", "Lifetime ISA"].contains($0.accountType) })
+                               onShowPension: { selectedTab = .pension }, cashISAAccounts: activeCashAccounts.filter { ["Cash ISA", "Lifetime ISA"].contains($0.accountType) })
         case .cash:
-            CashTabView(accounts: cashAccounts, snapshots: snapshots, onShowPension: { selectedTab = .pension })
+            CashTabView(accounts: activeCashAccounts, snapshots: snapshots, onShowPension: { selectedTab = .pension })
         case .crypto:
             HoldingSectionView(title: tab.rawValue, account: "Crypto", holdings: holdings,
                                snapshots: snapshots, allowImport: false, accountType: "Crypto",
@@ -575,8 +579,8 @@ struct ContentView: View {
     @MainActor
     private func recordSnapshot() {
         let stocks = holdings.filter { $0.assetType != "Crypto" && !["Stocks ISA", "Lifetime ISA"].contains($0.accountType ?? "") }.reduce(0) { $0 + $1.marketValue }
-        let isa = holdings.filter { ["Stocks ISA", "Lifetime ISA"].contains($0.accountType ?? "") && $0.assetType != "Crypto" }.reduce(0) { $0 + $1.marketValue } + cashAccounts.filter { ["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance }
-        let cash = cashAccounts.filter { !["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance }
+        let isa = holdings.filter { ["Stocks ISA", "Lifetime ISA"].contains($0.accountType ?? "") && $0.assetType != "Crypto" }.reduce(0) { $0 + $1.marketValue } + cashAccounts.filter { !$0.isClosed && ["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance }
+        let cash = cashAccounts.filter { !$0.isClosed && !["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance }
         let crypto = holdings.filter { $0.assetType == "Crypto" }.reduce(0) { $0 + $1.marketValue }
         let property = properties.reduce(0) { $0 + $1.equity }
         let pension = pensionBalances.reduce(0) { $0 + $1.totalValue }
@@ -961,13 +965,13 @@ private struct PortfolioBackup: Codable {
     struct HoldingRecord: Codable { var name:String;var symbol:String;var assetType:String;var units:Double;var averageBuyPrice:Double;var currentPrice:Double;var currency:String;var updatedAt:Date;var externalSource:String?;var externalID:String?;var accountType:String?;var platformName:String?;var manualValue:Double?;var isaAllowanceAllocated:Double?;var isaAllowanceTaxYear:Int?;init(_ x:Holding){name=x.name;symbol=x.symbol;assetType=x.assetType;units=x.units;averageBuyPrice=x.averageBuyPrice;currentPrice=x.currentPrice;currency=x.currency;updatedAt=x.updatedAt;externalSource=x.externalSource;externalID=x.externalID;accountType=x.accountType;platformName=x.platformName;manualValue=x.manualValue;isaAllowanceAllocated=x.isaAllowanceAllocated;isaAllowanceTaxYear=x.isaAllowanceTaxYear}}
     struct TransactionRecord: Codable {var holdingSymbol:String;var holdingName:String;var type:String;var date:Date;var units:Double;var unitPrice:Double;var fee:Double;var cashAmount:Double;var realisedProfitLoss:Double;var notes:String;var importSource:String?;var importID:String?;init(_ x:PortfolioTransaction){holdingSymbol=x.holdingSymbol;holdingName=x.holdingName;type=x.type;date=x.date;units=x.units;unitPrice=x.unitPrice;fee=x.fee;cashAmount=x.cashAmount;realisedProfitLoss=x.realisedProfitLoss;notes=x.notes;importSource=x.importSource;importID=x.importID}}
     struct SnapshotRecord: Codable {var capturedAt:Date;var totalValue:Double;var totalCostBasis:Double;var stocksValue:Double?;var stocksISAValue:Double?;var cashValue:Double?;var cryptoValue:Double?;var propertyValue:Double?;var pensionValue:Double?;init(_ x:PortfolioSnapshot){capturedAt=x.capturedAt;totalValue=x.totalValue;totalCostBasis=x.totalCostBasis;stocksValue=x.stocksValue;stocksISAValue=x.stocksISAValue;cashValue=x.cashValue;cryptoValue=x.cryptoValue;propertyValue=x.propertyValue;pensionValue=x.pensionValue}}
-    struct CashRecord: Codable {var name:String;var balance:Double;var accountType:String;var interestRate:Double?;var maturityDate:Date?;var interestCalculation:String?;var interestPaymentDate:Date?;var monthlyDeposit:Double?;var openedDate:Date?;var numberOfDeposits:Int?;var isaAllowanceAllocated:Double?;var isaAllowanceTaxYear:Int?;var updatedAt:Date;init(_ x:CashAccount){name=x.name;balance=x.balance;accountType=x.accountType;interestRate=x.interestRate;maturityDate=x.maturityDate;interestCalculation=x.interestCalculation;interestPaymentDate=x.interestPaymentDate;monthlyDeposit=x.monthlyDeposit;openedDate=x.openedDate;numberOfDeposits=x.numberOfDeposits;isaAllowanceAllocated=x.isaAllowanceAllocated;isaAllowanceTaxYear=x.isaAllowanceTaxYear;updatedAt=x.updatedAt}}
+    struct CashRecord: Codable {var name:String;var balance:Double;var accountType:String;var interestRate:Double?;var maturityDate:Date?;var interestCalculation:String?;var interestPaymentDate:Date?;var monthlyDeposit:Double?;var openedDate:Date?;var numberOfDeposits:Int?;var isaAllowanceAllocated:Double?;var isaAllowanceTaxYear:Int?;var isClosed:Bool?;var updatedAt:Date;init(_ x:CashAccount){name=x.name;balance=x.balance;accountType=x.accountType;interestRate=x.interestRate;maturityDate=x.maturityDate;interestCalculation=x.interestCalculation;interestPaymentDate=x.interestPaymentDate;monthlyDeposit=x.monthlyDeposit;openedDate=x.openedDate;numberOfDeposits=x.numberOfDeposits;isaAllowanceAllocated=x.isaAllowanceAllocated;isaAllowanceTaxYear=x.isaAllowanceTaxYear;isClosed=x.isClosed;updatedAt=x.updatedAt}}
     struct PropertyRecord: Codable {var assetID:UUID;var name:String;var category:String;var currentValue:Double;var mortgageBalance:Double;var updatedAt:Date;init(_ x:PropertyAsset){assetID=x.assetID;name=x.name;category=x.category;currentValue=x.currentValue;mortgageBalance=x.mortgageBalance;updatedAt=x.updatedAt}}
     struct AssetPaymentRecord: Codable {var assetID:UUID;var paymentType:String;var date:Date;var amount:Double;var balanceAdjustment:Double?;init(_ x:AssetPayment){assetID=x.assetID;paymentType=x.paymentType;date=x.date;amount=x.amount;balanceAdjustment=x.balanceAdjustment}}
     struct PensionRecord: Codable {var name:String;var totalValue:Double;var updatedAt:Date;init(_ x:PensionBalance){name=x.name;totalValue=x.totalValue;updatedAt=x.updatedAt}}
     struct PrizeRecord: Codable {var accountName:String;var month:Date;var expectedPrize:Double;var actualPrize:Double;var reinvested:Bool?;var recordedAt:Date;init(_ x:PremiumBondPrize){accountName=x.accountName;month=x.month;expectedPrize=x.expectedPrize;actualPrize=x.actualPrize;reinvested=x.reinvested;recordedAt=x.recordedAt}}
     struct DividendRecord: Codable {var holdingSymbol:String;var holdingName:String;var accountType:String;var paymentDate:Date;var amount:Double;var notes:String;var externalID:String?;var importSource:String?;init(_ x:DividendPayment){holdingSymbol=x.holdingSymbol;holdingName=x.holdingName;accountType=x.accountType;paymentDate=x.paymentDate;amount=x.amount;notes=x.notes;externalID=x.externalID;importSource=x.importSource}}
-    struct InterestRecord: Codable {var date:Date;var amount:Double;var notes:String?;init(_ x:CashInterestPayment){date=x.date;amount=x.amount;notes=x.notes}}
+    struct InterestRecord: Codable {var date:Date;var amount:Double;var notes:String?;var accountName:String?;init(_ x:CashInterestPayment){date=x.date;amount=x.amount;notes=x.notes;accountName=x.accountName}}
     var version:Int=1
     var holdings:[HoldingRecord];var transactions:[TransactionRecord];var snapshots:[SnapshotRecord];var cashAccounts:[CashRecord];var properties:[PropertyRecord];var assetPayments:[AssetPaymentRecord];var pensions:[PensionRecord];var prizes:[PrizeRecord];var dividends:[DividendRecord];var interestPayments:[InterestRecord]
     static func make(from c:ModelContext)throws->Data {
@@ -980,13 +984,13 @@ private struct PortfolioBackup: Codable {
         for r in p.holdings {let x=Holding(name:r.name,symbol:r.symbol,assetType:r.assetType,units:r.units,averageBuyPrice:r.averageBuyPrice,currentPrice:r.currentPrice,currency:r.currency,externalSource:r.externalSource,externalID:r.externalID,accountType:r.accountType,platformName:r.platformName);x.updatedAt=r.updatedAt;x.manualValue=r.manualValue;x.isaAllowanceAllocated=r.isaAllowanceAllocated;x.isaAllowanceTaxYear=r.isaAllowanceTaxYear;c.insert(x)}
         for r in p.transactions {c.insert(PortfolioTransaction(holdingSymbol:r.holdingSymbol,holdingName:r.holdingName,type:r.type,date:r.date,units:r.units,unitPrice:r.unitPrice,fee:r.fee,cashAmount:r.cashAmount,realisedProfitLoss:r.realisedProfitLoss,notes:r.notes,importSource:r.importSource,importID:r.importID))}
         for r in p.snapshots {c.insert(PortfolioSnapshot(capturedAt:r.capturedAt,totalValue:r.totalValue,totalCostBasis:r.totalCostBasis,stocksValue:r.stocksValue,stocksISAValue:r.stocksISAValue,cashValue:r.cashValue,cryptoValue:r.cryptoValue,propertyValue:r.propertyValue,pensionValue:r.pensionValue))}
-        for r in p.cashAccounts {let x=CashAccount(name:r.name,balance:r.balance,accountType:r.accountType,interestRate:r.interestRate,maturityDate:r.maturityDate);x.interestCalculation=r.interestCalculation;x.interestPaymentDate=r.interestPaymentDate;x.monthlyDeposit=r.monthlyDeposit;x.openedDate=r.openedDate;x.numberOfDeposits=r.numberOfDeposits;x.isaAllowanceAllocated=r.isaAllowanceAllocated;x.isaAllowanceTaxYear=r.isaAllowanceTaxYear;x.updatedAt=r.updatedAt;c.insert(x)}
+        for r in p.cashAccounts {let x=CashAccount(name:r.name,balance:r.balance,accountType:r.accountType,interestRate:r.interestRate,maturityDate:r.maturityDate);x.interestCalculation=r.interestCalculation;x.interestPaymentDate=r.interestPaymentDate;x.monthlyDeposit=r.monthlyDeposit;x.openedDate=r.openedDate;x.numberOfDeposits=r.numberOfDeposits;x.isaAllowanceAllocated=r.isaAllowanceAllocated;x.isaAllowanceTaxYear=r.isaAllowanceTaxYear;x.isClosed=r.isClosed ?? false;x.updatedAt=r.updatedAt;c.insert(x)}
         for r in p.properties {let x=PropertyAsset(name:r.name,currentValue:r.currentValue,mortgageBalance:r.mortgageBalance,category:r.category);x.assetID=r.assetID;x.updatedAt=r.updatedAt;c.insert(x)}
         for r in p.assetPayments {c.insert(AssetPayment(assetID:r.assetID,paymentType:r.paymentType,date:r.date,amount:r.amount,balanceAdjustment:r.balanceAdjustment))}
         for r in p.pensions {let x=PensionBalance(name:r.name,totalValue:r.totalValue);x.updatedAt=r.updatedAt;c.insert(x)}
         for r in p.prizes {let x=PremiumBondPrize(accountName:r.accountName,month:r.month,expectedPrize:r.expectedPrize,actualPrize:r.actualPrize,reinvested:r.reinvested ?? false);x.recordedAt=r.recordedAt;c.insert(x)}
         for r in p.dividends {c.insert(DividendPayment(holdingSymbol:r.holdingSymbol,holdingName:r.holdingName,accountType:r.accountType,paymentDate:r.paymentDate,amount:r.amount,notes:r.notes,externalID:r.externalID,importSource:r.importSource))}
-        for r in p.interestPayments {c.insert(CashInterestPayment(date:r.date,amount:r.amount,notes:r.notes ?? ""))}
+        for r in p.interestPayments {c.insert(CashInterestPayment(date:r.date,amount:r.amount,notes:r.notes ?? "",accountName:r.accountName))}
         try c.save()
     }
 }
@@ -2710,13 +2714,17 @@ private struct CashInterestPaymentFormView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     let payment: CashInterestPayment?
+    let account: CashAccount?
+    @State private var accountMatured: Bool
     @State private var date: Date
     @State private var amount: String
     @State private var notes: String
     @State private var saveError: String?
 
-    init(payment: CashInterestPayment? = nil) {
+    init(payment: CashInterestPayment? = nil, account: CashAccount? = nil) {
         self.payment = payment
+        self.account = account
+        _accountMatured = State(initialValue: false)
         _date = State(initialValue: payment?.date ?? .now)
         _amount = State(initialValue: payment.map { String($0.amount) } ?? "")
         _notes = State(initialValue: payment?.notes ?? "")
@@ -2732,6 +2740,13 @@ private struct CashInterestPaymentFormView: View {
                 Section("Note (optional)") {
                     TextField("Reason or details", text: $notes, axis: .vertical)
                         .lineLimit(2...5)
+                }
+                if account != nil {
+                    Section("Account status") {
+                        Toggle("Account matured", isOn: $accountMatured)
+                        Text("Selecting this option will close the savings account and remove it from your active cash balances. The account and its payment history will remain in your data.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
             }
             .navigationTitle(payment == nil ? "Record interest" : "Edit interest")
@@ -2754,7 +2769,11 @@ private struct CashInterestPaymentFormView: View {
             payment.amount = value
             payment.notes = cleanNotes
         } else {
-            modelContext.insert(CashInterestPayment(date: date, amount: value, notes: cleanNotes))
+            modelContext.insert(CashInterestPayment(date: date, amount: value, notes: cleanNotes, accountName: account?.name))
+        }
+        if let account, accountMatured {
+            account.isClosed = true
+            account.updatedAt = .now
         }
         do {
             try modelContext.save()
@@ -2817,10 +2836,15 @@ private struct CashAccountDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showingEdit = false
     @State private var showingPrizeForm = false
+    @State private var showingInterestForm = false
     @Query private var allPrizeRecords: [PremiumBondPrize]
+    @Query(sort: \\CashInterestPayment.date, order: .reverse) private var allInterestPayments: [CashInterestPayment]
     let account: CashAccount
     private var prizeRecords: [PremiumBondPrize] {
         allPrizeRecords.filter { $0.accountName == account.name }.sorted { $0.month > $1.month }
+    }
+    private var interestRecords: [CashInterestPayment] {
+        allInterestPayments.filter { $0.accountName == account.name }
     }
     private var expectedMonthlyPrize: Double {
         account.balance * (account.interestRate ?? 0) / 100 / 12
@@ -2847,6 +2871,31 @@ private struct CashAccountDetailView: View {
                 }
                 if account.accountType != "Premium Bonds", account.accountType != "Current account", let maturity = account.maturityDate {
                     LabeledContent("Maturity date", value: maturity.formatted(date: .long, time: .omitted))
+                }
+            }
+            if !account.isDebt && account.accountType != "Premium Bonds" {
+                Section("Interest payments") {
+                    if !numbersHidden {
+                        Button { showingInterestForm = true } label: { Label("Record interest payment", systemImage: "plus.circle") }
+                    }
+                    if interestRecords.isEmpty {
+                        Text("Record interest paid into this savings account. Payments are included in the cash interest total for the tax year containing their payment date.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    ForEach(interestRecords) { payment in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(payment.date.formatted(date: .abbreviated, time: .omitted))
+                                Spacer()
+                                PrivacyText(value: payment.amount.formatted(.currency(code: "GBP"))).fontWeight(.semibold)
+                            }
+                            if !payment.notes.isEmpty { Text(payment.notes).font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                    .onDelete { offsets in
+                        for index in offsets { modelContext.delete(interestRecords[index]) }
+                        try? modelContext.save()
+                    }
                 }
             }
             if account.accountType == "Premium Bonds" {
@@ -2893,6 +2942,7 @@ private struct CashAccountDetailView: View {
         .navigationTitle(numbersHidden ? "Cash account" : account.name)
         .sheet(isPresented: $showingEdit) { CashAccountFormView(account: account) }
         .sheet(isPresented: $showingPrizeForm) { PremiumBondPrizeFormView(account: account) }
+        .sheet(isPresented: $showingInterestForm) { CashInterestPaymentFormView(account: account) }
     }
 }
 
