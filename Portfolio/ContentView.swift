@@ -390,6 +390,7 @@ struct ContentView: View {
     @State private var isAuthenticating = false
     @State private var isNumbersHidden = false
     @State private var isUnlockingNumbers = false
+    @AppStorage("portfolioAlwaysStartInPrivacyMode") private var alwaysStartInPrivacyMode = false
     @AppStorage("portfolioAppLockEnabled") private var appLockEnabled = false
     @AppStorage("portfolioAppearance") private var appearance = "system"
     @AppStorage("portfolioTabOrder") private var tabOrderStorage = PortfolioTab.defaultOrder.joined(separator: "|")
@@ -433,6 +434,7 @@ struct ContentView: View {
             }
         }
         .onAppear {
+            if alwaysStartInPrivacyMode { isNumbersHidden = true }
             PortfolioWidgetDataStore.setAppLockEnabled(appLockEnabled)
             WidgetCenter.shared.reloadAllTimelines()
             if appLockEnabled && isLocked { authenticate() }
@@ -733,9 +735,11 @@ private struct OverviewTabView: View {
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Overview")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingSettings = true } label: { Image(systemName: "gearshape") }
-                        .accessibilityLabel("Settings")
+                if !isNumbersHidden {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { showingSettings = true } label: { Image(systemName: "gearshape") }
+                            .accessibilityLabel("Settings")
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) { MoreMenuButton(hiddenTabs: hiddenTabs, onSelectTab: onSelectTab) }
                 ToolbarItem(placement: .topBarLeading) {
@@ -1073,6 +1077,11 @@ private struct SettingsView: View {
                         Text("Notifications are blocked. Allow them for Portfolio in iPhone Settings.")
                             .font(.footnote).foregroundStyle(.red)
                     }
+                }
+                Section("Privacy") {
+                    Toggle("Always open in privacy mode", isOn: $alwaysStartInPrivacyMode)
+                    Text("When enabled, portfolio values are hidden whenever the app is opened. Tap the net worth value and authenticate to reveal them for the current session.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("Security") {
                     Toggle("Require Face ID or passcode", isOn: $appLockEnabled)
@@ -2235,6 +2244,7 @@ private struct AddHoldingView: View {
     @State private var totalValue: String
     @State private var isaAllowanceAllocated: String
     @Query(sort: \PortfolioTransaction.date, order: .reverse) private var allTransactions: [PortfolioTransaction]
+    @Query(sort: \Holding.name) private var allHoldings: [Holding]
 
     init(holding: Holding? = nil, defaultAccount: String = "Stocks GIA", cryptoOnly: Bool = false, defaultPlatformName: String = "") {
         self.holding = holding
@@ -2252,6 +2262,37 @@ private struct AddHoldingView: View {
     }
 
     private var isManagedFund: Bool { !cryptoOnly && category == "Managed funds" }
+    private var existingHoldingOptions: [Holding] {
+        var seen = Set<String>()
+        return allHoldings.filter { candidate in
+            guard candidate.assetType == (cryptoOnly ? "Crypto" : category) else { return false }
+            let key = candidate.assetType == "Managed funds"
+                ? candidate.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                : candidate.symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            guard !key.isEmpty, seen.insert(key).inserted else { return false }
+            return true
+        }
+    }
+    private var existingPlatformNames: [String] {
+        Array(Set(allHoldings.compactMap { candidate -> String? in
+            guard candidate.assetType == (cryptoOnly ? "Crypto" : category),
+                  cryptoOnly || candidate.accountType == account,
+                  let platform = candidate.platformName?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !platform.isEmpty else { return nil }
+            return platform
+        })).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+    private func selectExistingHolding(_ selected: Holding) {
+        name = selected.name
+        symbol = selected.symbol
+        category = selected.assetType
+        if !cryptoOnly, let selectedAccount = selected.accountType { account = selectedAccount }
+        if let selectedPlatform = selected.platformName { platformName = selectedPlatform }
+        units = ""
+        averagePrice = ""
+        currentPrice = ""
+        totalValue = ""
+    }
     private var usesTotalValue: Bool { isManagedFund && units.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var allocationValue: Double {
         if let holding { return holding.marketValue }
@@ -2281,6 +2322,23 @@ private struct AddHoldingView: View {
         NavigationStack {
             Form {
                 Section("Asset") {
+                    if holding == nil && !existingHoldingOptions.isEmpty {
+                        Menu {
+                            ForEach(existingHoldingOptions) { existing in
+                                Button {
+                                    selectExistingHolding(existing)
+                                } label: {
+                                    VStack(alignment: .leading) {
+                                        Text(existing.name)
+                                        Text(existing.assetType == "Managed funds" ? "Managed fund" : existing.symbol)
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        } label: {
+                            Label("Select existing holding", systemImage: "tray.full")
+                        }
+                    }
                     TextField("Name", text: $name)
                     if !isManagedFund { TextField("Ticker / symbol", text: $symbol).textInputAutocapitalization(.characters) }
                     if cryptoOnly {
@@ -2298,8 +2356,20 @@ private struct AddHoldingView: View {
                             Text("Lifetime ISA").tag("Lifetime ISA")
                         }
                     }
-                    TextField(cryptoOnly ? "Exchange / wallet" : "Brokerage", text: $platformName)
-                        .textInputAutocapitalization(.words)
+                    HStack(spacing: 10) {
+                        TextField(cryptoOnly ? "Exchange / wallet" : "Brokerage", text: $platformName)
+                            .textInputAutocapitalization(.words)
+                        if !existingPlatformNames.isEmpty {
+                            Menu {
+                                ForEach(existingPlatformNames, id: \.self) { platform in
+                                    Button(platform) { platformName = platform }
+                                }
+                            } label: {
+                                Image(systemName: "list.bullet").foregroundStyle(.tint)
+                            }
+                            .accessibilityLabel("Choose existing brokerage or platform")
+                        }
+                    }
                 }
                 if !cryptoOnly && ["Stocks ISA", "Lifetime ISA"].contains(account) {
                     Section("ISA allowance") {
