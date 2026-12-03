@@ -2619,7 +2619,12 @@ private struct PreviousCashYearsView: View {
     private var years: [Int] {
         let saved = storedYears.split(separator: ",").compactMap { Int($0) }
         let archived = allAccounts.compactMap(\.archivedTaxYear)
-        return Array(Set(saved + archived)).sorted(by: >)
+        let paymentYears = allPayments.map { payment in
+            let parts = Calendar.current.dateComponents([.year, .month, .day], from: payment.date)
+            let year = parts.year ?? 2026
+            return (parts.month ?? 1) > 4 || ((parts.month ?? 1) == 4 && (parts.day ?? 1) >= 6) ? year : year - 1
+        }
+        return Array(Set(saved + archived + paymentYears.filter { $0 < Self.currentTaxYearStartYear() })).sorted(by: >)
     }
     private var yearAccounts: [CashAccount] {
         allAccounts.filter { $0.archivedTaxYear == selectedYear }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
