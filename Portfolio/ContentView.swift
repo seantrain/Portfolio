@@ -392,6 +392,7 @@ struct ContentView: View {
     @State private var isUnlockingNumbers = false
     @AppStorage("portfolioAlwaysStartInPrivacyMode") private var alwaysStartInPrivacyMode = false
     @AppStorage("portfolioAppLockEnabled") private var appLockEnabled = false
+    @AppStorage("portfolioAlwaysStartInPrivacyMode") private var alwaysStartInPrivacyMode = false
     @AppStorage("portfolioAppearance") private var appearance = "system"
     @AppStorage("portfolioTabOrder") private var tabOrderStorage = PortfolioTab.defaultOrder.joined(separator: "|")
     @AppStorage("portfolioSnapshotSchemaVersion") private var snapshotSchemaVersion = 1
@@ -1025,6 +1026,15 @@ private struct SettingsView: View {
     @State private var showingExport = false
     @State private var showingImportError = false
 
+    private var privacySettingsSection: some View {
+        Section("Privacy") {
+            Toggle("Always open in privacy mode", isOn: $alwaysStartInPrivacyMode)
+            Text("When enabled, portfolio values are hidden whenever the app is opened. Tap the net worth value and authenticate to reveal them for the current session.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private var reminderTime: Binding<Date> {
         Binding(get: {
             Calendar.current.date(from: DateComponents(hour: updateHour, minute: updateMinute)) ?? .now
@@ -1078,11 +1088,7 @@ private struct SettingsView: View {
                             .font(.footnote).foregroundStyle(.red)
                     }
                 }
-                Section("Privacy") {
-                    Toggle("Always open in privacy mode", isOn: $alwaysStartInPrivacyMode)
-                    Text("When enabled, portfolio values are hidden whenever the app is opened. Tap the net worth value and authenticate to reveal them for the current session.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
+                privacySettingsSection
                 Section("Security") {
                     Toggle("Require Face ID or passcode", isOn: $appLockEnabled)
                     Text("The app locks whenever it is closed or moved to the background. Your iPhone passcode is used if Face ID is unavailable.")
@@ -2274,13 +2280,17 @@ private struct AddHoldingView: View {
         }
     }
     private var existingPlatformNames: [String] {
-        Array(Set(allHoldings.compactMap { candidate -> String? in
-            guard candidate.assetType == (cryptoOnly ? "Crypto" : category),
-                  cryptoOnly || candidate.accountType == account,
-                  let platform = candidate.platformName?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !platform.isEmpty else { return nil }
-            return platform
-        })).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        var names = Set<String>()
+        for candidate in allHoldings {
+            guard candidate.assetType == (cryptoOnly ? "Crypto" : category) else { continue }
+            if !cryptoOnly && candidate.accountType != account { continue }
+            guard let rawPlatform = candidate.platformName else { continue }
+            let platform = rawPlatform.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !platform.isEmpty { names.insert(platform) }
+        }
+        return names.sorted { left, right in
+            left.localizedCaseInsensitiveCompare(right) == .orderedAscending
+        }
     }
     private func selectExistingHolding(_ selected: Holding) {
         name = selected.name
