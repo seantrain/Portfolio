@@ -697,9 +697,9 @@ private struct OverviewTabView: View {
     @State private var showingSettings = false
     private let orderedOverviewSections = ["netWorth", "liquidAssets", "breakdown", "history"]
     private var stocks: Double { holdings.filter { $0.assetType != "Crypto" && !["Stocks ISA", "Lifetime ISA"].contains($0.accountType ?? "") }.reduce(0) { $0 + $1.marketValue } }
-    private var isa: Double { holdings.filter { ["Stocks ISA", "Lifetime ISA"].contains($0.accountType ?? "") && $0.assetType != "Crypto" }.reduce(0) { $0 + $1.marketValue } + cashAccounts.filter { ["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance } }
+    private var isa: Double { holdings.filter { ["Stocks ISA", "Lifetime ISA"].contains($0.accountType ?? "") && $0.assetType != "Crypto" }.reduce(0) { $0 + $1.marketValue } + cashAccounts.filter { !$0.isClosed && ["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance } }
     private var crypto: Double { holdings.filter { $0.assetType == "Crypto" }.reduce(0) { $0 + $1.marketValue } }
-    private var cash: Double { cashAccounts.filter { !["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance } }
+    private var cash: Double { cashAccounts.filter { !$0.isClosed && !["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance } }
     private var equity: Double { properties.reduce(0) { $0 + $1.equity } }
     private var sortedBreakdown: [(title: String, value: Double, icon: String)] {
         [
@@ -2838,7 +2838,7 @@ private struct CashAccountDetailView: View {
     @State private var showingPrizeForm = false
     @State private var showingInterestForm = false
     @Query private var allPrizeRecords: [PremiumBondPrize]
-    @Query(sort: \\CashInterestPayment.date, order: .reverse) private var allInterestPayments: [CashInterestPayment]
+    @Query(sort: \CashInterestPayment.date, order: .reverse) private var allInterestPayments: [CashInterestPayment]
     let account: CashAccount
     private var prizeRecords: [PremiumBondPrize] {
         allPrizeRecords.filter { $0.accountName == account.name }.sorted { $0.month > $1.month }
