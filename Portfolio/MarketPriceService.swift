@@ -220,7 +220,9 @@ struct MarketPriceService {
         let extendedQuotes: [(price: Double, time: Double)] = [
             ("preMarketPrice", "preMarketTime"),
             ("postMarketPrice", "postMarketTime")
-        ].compactMap { priceKey, timeKey in
+        ].compactMap { keys in
+            let priceKey = keys.0
+            let timeKey = keys.1
             guard
                 let price = (meta[priceKey] as? NSNumber)?.doubleValue,
                 price > 0,
