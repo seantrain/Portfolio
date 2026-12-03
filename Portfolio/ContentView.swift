@@ -392,7 +392,6 @@ struct ContentView: View {
     @State private var isUnlockingNumbers = false
     @AppStorage("portfolioAlwaysStartInPrivacyMode") private var alwaysStartInPrivacyMode = false
     @AppStorage("portfolioAppLockEnabled") private var appLockEnabled = false
-    @AppStorage("portfolioAlwaysStartInPrivacyMode") private var alwaysStartInPrivacyMode = false
     @AppStorage("portfolioAppearance") private var appearance = "system"
     @AppStorage("portfolioTabOrder") private var tabOrderStorage = PortfolioTab.defaultOrder.joined(separator: "|")
     @AppStorage("portfolioSnapshotSchemaVersion") private var snapshotSchemaVersion = 1
@@ -1009,6 +1008,7 @@ private struct SettingsView: View {
     @AppStorage("portfolioAppearance") private var appearance = "system"
     @AppStorage("portfolioTabOrder") private var tabOrderStorage = PortfolioTab.defaultOrder.joined(separator: "|")
     @AppStorage("portfolioAppLockEnabled") private var appLockEnabled = false
+    @AppStorage("portfolioAlwaysStartInPrivacyMode") private var alwaysStartInPrivacyMode = false
     @AppStorage("portfolioUpdateRemindersEnabled") private var updateRemindersEnabled = false
     @AppStorage("portfolioUpdateFrequency") private var updateFrequency = "Weekly"
     @AppStorage("portfolioUpdateWeekday") private var updateWeekday = 2
