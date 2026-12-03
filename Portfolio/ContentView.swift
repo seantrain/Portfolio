@@ -1717,9 +1717,6 @@ private struct HoldingDetailView: View {
                 Button("Delete holding", role: .destructive) {
                     for transaction in transactions { modelContext.delete(transaction) }
                     modelContext.delete(holding)
-                    // Save before leaving the detail screen so the parent folder
-                    // refreshes its SwiftData query immediately.
-                    try? modelContext.save()
                     dismiss()
                 }
             }
@@ -2828,11 +2825,6 @@ private struct CashAccountDetailView: View {
     private var expectedMonthlyPrize: Double {
         account.balance * (account.interestRate ?? 0) / 100 / 12
     }
-    private var currentYearISAAllocation: Double {
-        account.isaAllowanceTaxYear == currentISATaxYearStartYear()
-            ? (account.isaAllowanceAllocated ?? 0)
-            : 0
-    }
     var body: some View {
         List {
             Section("Account details") {
@@ -2855,14 +2847,6 @@ private struct CashAccountDetailView: View {
                 }
                 if account.accountType != "Premium Bonds", account.accountType != "Current account", let maturity = account.maturityDate {
                     LabeledContent("Maturity date", value: maturity.formatted(date: .long, time: .omitted))
-                }
-            }
-            if ["Cash ISA", "Lifetime ISA"].contains(account.accountType) && !numbersHidden {
-                Section("ISA allowance") {
-                    LabeledContent("Allocated this tax year") {
-                        Text(currentYearISAAllocation.formatted(.currency(code: "GBP")))
-                    }
-                    Button("Edit ISA allocation") { showingEdit = true }
                 }
             }
             if account.accountType == "Premium Bonds" {

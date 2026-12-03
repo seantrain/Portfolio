@@ -187,7 +187,8 @@ struct MarketPriceService {
         var components = URLComponents(string: "https://query1.finance.yahoo.com/v8/finance/chart/\(symbol.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? symbol)")
         components?.queryItems = [
             URLQueryItem(name: "range", value: "1d"),
-            URLQueryItem(name: "interval", value: "1m")
+            URLQueryItem(name: "interval", value: "1m"),
+            URLQueryItem(name: "includePrePost", value: "true")
         ]
         guard let url = components?.url else { throw PriceError.invalidSymbol }
 
@@ -205,12 +206,36 @@ struct MarketPriceService {
             let results = chart["result"] as? [[String: Any]],
             let result = results.first,
             let meta = result["meta"] as? [String: Any],
-            let price = meta["regularMarketPrice"] as? NSNumber,
             let currency = meta["currency"] as? String
         else {
             throw PriceError.noQuote
         }
 
-        return (price.doubleValue, currency)
+        // Yahoo exposes pre-market and post-market quotes separately from the
+        // regular-session price. Only use an extended-hours quote when its
+        // timestamp is newer than the latest regular-session quote; this avoids
+        // accidentally carrying yesterday's extended quote into the next session.
+        let regularPrice = (meta["regularMarketPrice"] as? NSNumber)?.doubleValue
+        let regularTime = (meta["regularMarketTime"] as? NSNumber)?.doubleValue ?? 0
+        let extendedQuotes: [(price: Double, time: Double)] = [
+            ("preMarketPrice", "preMarketTime"),
+            ("postMarketPrice", "postMarketTime")
+        ].compactMap { priceKey, timeKey in
+            guard
+                let price = (meta[priceKey] as? NSNumber)?.doubleValue,
+                price > 0,
+                let time = (meta[timeKey] as? NSNumber)?.doubleValue,
+                time > regularTime
+            else { return nil }
+            return (price, time)
+        }
+
+        if let latestExtended = extendedQuotes.max(by: { $0.time < $1.time }) {
+            return (latestExtended.price, currency)
+        }
+        if let regularPrice, regularPrice > 0 {
+            return (regularPrice, currency)
+        }
+        throw PriceError.noQuote
     }
 }
