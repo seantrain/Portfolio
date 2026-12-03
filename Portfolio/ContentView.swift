@@ -2610,8 +2610,8 @@ private struct CashTabView: View {
 private struct PreviousCashYearsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    @Query(sort: \\CashAccount.name) private var allAccounts: [CashAccount]
-    @Query(sort: \\CashInterestPayment.date, order: .reverse) private var allPayments: [CashInterestPayment]
+    @Query(sort: \CashAccount.name) private var allAccounts: [CashAccount]
+    @Query(sort: \CashInterestPayment.date, order: .reverse) private var allPayments: [CashInterestPayment]
     @AppStorage("portfolio.cash.previousTaxYears") private var storedYears = ""
     @State private var selectedYear: Int?
     @State private var showingAddAccount = false
