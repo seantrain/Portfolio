@@ -255,6 +255,7 @@ final class CashAccount {
     var isaAllowanceAllocated: Double? = nil
     var isaAllowanceTaxYear: Int? = nil
     var isClosed: Bool = false
+    var archivedTaxYear: Int? = nil
     var updatedAt: Date
     var isDebt: Bool { ["Credit card", "Loan", "Overdraft"].contains(accountType) }
     var netBalance: Double { isDebt ? -abs(balance) : balance }
@@ -965,7 +966,7 @@ private struct PortfolioBackup: Codable {
     struct HoldingRecord: Codable { var name:String;var symbol:String;var assetType:String;var units:Double;var averageBuyPrice:Double;var currentPrice:Double;var currency:String;var updatedAt:Date;var externalSource:String?;var externalID:String?;var accountType:String?;var platformName:String?;var manualValue:Double?;var isaAllowanceAllocated:Double?;var isaAllowanceTaxYear:Int?;init(_ x:Holding){name=x.name;symbol=x.symbol;assetType=x.assetType;units=x.units;averageBuyPrice=x.averageBuyPrice;currentPrice=x.currentPrice;currency=x.currency;updatedAt=x.updatedAt;externalSource=x.externalSource;externalID=x.externalID;accountType=x.accountType;platformName=x.platformName;manualValue=x.manualValue;isaAllowanceAllocated=x.isaAllowanceAllocated;isaAllowanceTaxYear=x.isaAllowanceTaxYear}}
     struct TransactionRecord: Codable {var holdingSymbol:String;var holdingName:String;var type:String;var date:Date;var units:Double;var unitPrice:Double;var fee:Double;var cashAmount:Double;var realisedProfitLoss:Double;var notes:String;var importSource:String?;var importID:String?;init(_ x:PortfolioTransaction){holdingSymbol=x.holdingSymbol;holdingName=x.holdingName;type=x.type;date=x.date;units=x.units;unitPrice=x.unitPrice;fee=x.fee;cashAmount=x.cashAmount;realisedProfitLoss=x.realisedProfitLoss;notes=x.notes;importSource=x.importSource;importID=x.importID}}
     struct SnapshotRecord: Codable {var capturedAt:Date;var totalValue:Double;var totalCostBasis:Double;var stocksValue:Double?;var stocksISAValue:Double?;var cashValue:Double?;var cryptoValue:Double?;var propertyValue:Double?;var pensionValue:Double?;init(_ x:PortfolioSnapshot){capturedAt=x.capturedAt;totalValue=x.totalValue;totalCostBasis=x.totalCostBasis;stocksValue=x.stocksValue;stocksISAValue=x.stocksISAValue;cashValue=x.cashValue;cryptoValue=x.cryptoValue;propertyValue=x.propertyValue;pensionValue=x.pensionValue}}
-    struct CashRecord: Codable {var name:String;var balance:Double;var accountType:String;var interestRate:Double?;var maturityDate:Date?;var interestCalculation:String?;var interestPaymentDate:Date?;var monthlyDeposit:Double?;var openedDate:Date?;var numberOfDeposits:Int?;var isaAllowanceAllocated:Double?;var isaAllowanceTaxYear:Int?;var isClosed:Bool?;var updatedAt:Date;init(_ x:CashAccount){name=x.name;balance=x.balance;accountType=x.accountType;interestRate=x.interestRate;maturityDate=x.maturityDate;interestCalculation=x.interestCalculation;interestPaymentDate=x.interestPaymentDate;monthlyDeposit=x.monthlyDeposit;openedDate=x.openedDate;numberOfDeposits=x.numberOfDeposits;isaAllowanceAllocated=x.isaAllowanceAllocated;isaAllowanceTaxYear=x.isaAllowanceTaxYear;isClosed=x.isClosed;updatedAt=x.updatedAt}}
+    struct CashRecord: Codable {var name:String;var balance:Double;var accountType:String;var interestRate:Double?;var maturityDate:Date?;var interestCalculation:String?;var interestPaymentDate:Date?;var monthlyDeposit:Double?;var openedDate:Date?;var numberOfDeposits:Int?;var isaAllowanceAllocated:Double?;var isaAllowanceTaxYear:Int?;var isClosed:Bool?;var archivedTaxYear:Int?;var updatedAt:Date;init(_ x:CashAccount){name=x.name;balance=x.balance;accountType=x.accountType;interestRate=x.interestRate;maturityDate=x.maturityDate;interestCalculation=x.interestCalculation;interestPaymentDate=x.interestPaymentDate;monthlyDeposit=x.monthlyDeposit;openedDate=x.openedDate;numberOfDeposits=x.numberOfDeposits;isaAllowanceAllocated=x.isaAllowanceAllocated;isaAllowanceTaxYear=x.isaAllowanceTaxYear;isClosed=x.isClosed;archivedTaxYear=x.archivedTaxYear;updatedAt=x.updatedAt}}
     struct PropertyRecord: Codable {var assetID:UUID;var name:String;var category:String;var currentValue:Double;var mortgageBalance:Double;var updatedAt:Date;init(_ x:PropertyAsset){assetID=x.assetID;name=x.name;category=x.category;currentValue=x.currentValue;mortgageBalance=x.mortgageBalance;updatedAt=x.updatedAt}}
     struct AssetPaymentRecord: Codable {var assetID:UUID;var paymentType:String;var date:Date;var amount:Double;var balanceAdjustment:Double?;init(_ x:AssetPayment){assetID=x.assetID;paymentType=x.paymentType;date=x.date;amount=x.amount;balanceAdjustment=x.balanceAdjustment}}
     struct PensionRecord: Codable {var name:String;var totalValue:Double;var updatedAt:Date;init(_ x:PensionBalance){name=x.name;totalValue=x.totalValue;updatedAt=x.updatedAt}}
@@ -984,7 +985,7 @@ private struct PortfolioBackup: Codable {
         for r in p.holdings {let x=Holding(name:r.name,symbol:r.symbol,assetType:r.assetType,units:r.units,averageBuyPrice:r.averageBuyPrice,currentPrice:r.currentPrice,currency:r.currency,externalSource:r.externalSource,externalID:r.externalID,accountType:r.accountType,platformName:r.platformName);x.updatedAt=r.updatedAt;x.manualValue=r.manualValue;x.isaAllowanceAllocated=r.isaAllowanceAllocated;x.isaAllowanceTaxYear=r.isaAllowanceTaxYear;c.insert(x)}
         for r in p.transactions {c.insert(PortfolioTransaction(holdingSymbol:r.holdingSymbol,holdingName:r.holdingName,type:r.type,date:r.date,units:r.units,unitPrice:r.unitPrice,fee:r.fee,cashAmount:r.cashAmount,realisedProfitLoss:r.realisedProfitLoss,notes:r.notes,importSource:r.importSource,importID:r.importID))}
         for r in p.snapshots {c.insert(PortfolioSnapshot(capturedAt:r.capturedAt,totalValue:r.totalValue,totalCostBasis:r.totalCostBasis,stocksValue:r.stocksValue,stocksISAValue:r.stocksISAValue,cashValue:r.cashValue,cryptoValue:r.cryptoValue,propertyValue:r.propertyValue,pensionValue:r.pensionValue))}
-        for r in p.cashAccounts {let x=CashAccount(name:r.name,balance:r.balance,accountType:r.accountType,interestRate:r.interestRate,maturityDate:r.maturityDate);x.interestCalculation=r.interestCalculation;x.interestPaymentDate=r.interestPaymentDate;x.monthlyDeposit=r.monthlyDeposit;x.openedDate=r.openedDate;x.numberOfDeposits=r.numberOfDeposits;x.isaAllowanceAllocated=r.isaAllowanceAllocated;x.isaAllowanceTaxYear=r.isaAllowanceTaxYear;x.isClosed=r.isClosed ?? false;x.updatedAt=r.updatedAt;c.insert(x)}
+        for r in p.cashAccounts {let x=CashAccount(name:r.name,balance:r.balance,accountType:r.accountType,interestRate:r.interestRate,maturityDate:r.maturityDate);x.interestCalculation=r.interestCalculation;x.interestPaymentDate=r.interestPaymentDate;x.monthlyDeposit=r.monthlyDeposit;x.openedDate=r.openedDate;x.numberOfDeposits=r.numberOfDeposits;x.isaAllowanceAllocated=r.isaAllowanceAllocated;x.isaAllowanceTaxYear=r.isaAllowanceTaxYear;x.isClosed=r.isClosed ?? false;x.archivedTaxYear=r.archivedTaxYear;x.updatedAt=r.updatedAt;c.insert(x)}
         for r in p.properties {let x=PropertyAsset(name:r.name,currentValue:r.currentValue,mortgageBalance:r.mortgageBalance,category:r.category);x.assetID=r.assetID;x.updatedAt=r.updatedAt;c.insert(x)}
         for r in p.assetPayments {c.insert(AssetPayment(assetID:r.assetID,paymentType:r.paymentType,date:r.date,amount:r.amount,balanceAdjustment:r.balanceAdjustment))}
         for r in p.pensions {let x=PensionBalance(name:r.name,totalValue:r.totalValue);x.updatedAt=r.updatedAt;c.insert(x)}
@@ -2395,6 +2396,7 @@ private struct CashTabView: View {
     let onShowPension: () -> Void
     @State private var showingAdd = false
     @State private var showingInterestPayments = false
+    @State private var showingPreviousYears = false
     @Query private var interestPayments: [CashInterestPayment]
     @AppStorage("portfolio.sort.cash.accounts") private var sortRawValue = CashSort.name.rawValue
     @AppStorage("portfolio.sort.cash.folders") private var folderSortRawValue = CashFolderSort.name.rawValue
@@ -2594,11 +2596,202 @@ private struct CashTabView: View {
             }
             .navigationTitle("Cash")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Previous years") { showingPreviousYears = true } }
                 ToolbarItem(placement: .topBarTrailing) { Button { showingAdd = true } label: { Image(systemName: "plus") } }
             }
+            .sheet(isPresented: $showingPreviousYears) { PreviousCashYearsView() }
             .sheet(isPresented: $showingAdd) { CashAccountFormView() }
             .sheet(isPresented: $showingInterestPayments) { CashInterestPaymentsView() }
         }
+    }
+}
+
+
+private struct PreviousCashYearsView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \\CashAccount.name) private var allAccounts: [CashAccount]
+    @Query(sort: \\CashInterestPayment.date, order: .reverse) private var allPayments: [CashInterestPayment]
+    @AppStorage("portfolio.cash.previousTaxYears") private var storedYears = ""
+    @State private var selectedYear: Int?
+    @State private var showingAddAccount = false
+
+    private var years: [Int] {
+        let saved = storedYears.split(separator: ",").compactMap { Int($0) }
+        let archived = allAccounts.compactMap(\.archivedTaxYear)
+        return Array(Set(saved + archived)).sorted(by: >)
+    }
+    private var yearAccounts: [CashAccount] {
+        allAccounts.filter { $0.archivedTaxYear == selectedYear }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+    private var yearPayments: [CashInterestPayment] {
+        guard let selectedYear else { return [] }
+        let start = Calendar.current.date(from: DateComponents(year: selectedYear, month: 4, day: 6))!
+        let end = Calendar.current.date(from: DateComponents(year: selectedYear + 1, month: 4, day: 6))!
+        return allPayments.filter { $0.date >= start && $0.date < end }
+    }
+    private var totalInterest: Double { yearPayments.reduce(0) { $0 + $1.amount } }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if years.isEmpty {
+                    ContentUnavailableView("No previous tax years", systemImage: "calendar",
+                        description: Text("Add a previous tax year to record savings accounts that have already matured or closed and the interest they earned."))
+                } else {
+                    Section {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(years, id: \.self) { year in
+                                    Button {
+                                        selectedYear = year
+                                    } label: {
+                                        Text("\(year)/\(String(year + 1).suffix(2))")
+                                            .font(.subheadline.weight(.semibold))
+                                            .padding(.horizontal, 14).padding(.vertical, 8)
+                                            .background(selectedYear == year ? Color.accentColor : Color.secondary.opacity(0.14))
+                                            .foregroundStyle(selectedYear == year ? Color.white : Color.primary)
+                                            .clipShape(Capsule())
+                                    }.buttonStyle(.plain)
+                                }
+                            }.padding(.vertical, 4)
+                        }
+                    }
+                    if let selectedYear {
+                        Section("Interest received in \(selectedYear)/\(String(selectedYear + 1).suffix(2))") {
+                            LabeledContent("Total recorded interest") {
+                                PrivacyText(value: totalInterest.formatted(.currency(code: "GBP"))).fontWeight(.semibold)
+                            }
+                        }
+                        Section("Closed savings accounts") {
+                            if yearAccounts.isEmpty {
+                                Text("No archived accounts for this tax year yet.")
+                                    .foregroundStyle(.secondary)
+                            }
+                            ForEach(yearAccounts) { account in
+                                NavigationLink {
+                                    CashAccountDetailView(account: account)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(account.name)
+                                        Text("\(account.accountType) · Closed")
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                        Section("Interest payments") {
+                            if yearPayments.isEmpty {
+                                Text("No interest payments recorded for this tax year.")
+                                    .foregroundStyle(.secondary)
+                            }
+                            ForEach(yearPayments) { payment in
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(payment.accountName ?? "Savings interest")
+                                        Text(payment.date.formatted(date: .abbreviated, time: .omitted))
+                                            .font(.caption).foregroundStyle(.secondary)
+                                        if !payment.notes.isEmpty { Text(payment.notes).font(.caption).foregroundStyle(.secondary) }
+                                    }
+                                    Spacer()
+                                    PrivacyText(value: payment.amount.formatted(.currency(code: "GBP"))).fontWeight(.semibold)
+                                }
+                            }.onDelete { offsets in
+                                for index in offsets { modelContext.delete(yearPayments[index]) }
+                                try? modelContext.save()
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Previous tax years")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Add previous tax year", systemImage: "calendar.badge.plus", action: addYear)
+                        if selectedYear != nil {
+                            Button("Add closed savings account", systemImage: "plus", action: { showingAddAccount = true })
+                        }
+                    } label: { Image(systemName: "plus") }
+                }
+            }
+            .onAppear { if selectedYear == nil { selectedYear = years.first } }
+            .onChange(of: years) { _, updated in if selectedYear == nil { selectedYear = updated.first } }
+            .sheet(isPresented: $showingAddAccount) {
+                if let selectedYear { PreviousSavingsAccountForm(year: selectedYear) }
+            }
+        }
+    }
+
+    private func addYear() {
+        let next = (years.min() ?? Self.currentTaxYearStartYear()) - 1
+        let updated = Array(Set(years + [next])).sorted(by: >)
+        storedYears = updated.map(String.init).joined(separator: ",")
+        selectedYear = next
+    }
+    private static func currentTaxYearStartYear() -> Int {
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: .now)
+        let year = parts.year ?? 2026
+        return (parts.month ?? 1) > 4 || ((parts.month ?? 1) == 4 && (parts.day ?? 1) >= 6) ? year : year - 1
+    }
+}
+
+private struct PreviousSavingsAccountForm: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    let year: Int
+    @State private var name = ""
+    @State private var accountType = "Fixed savings"
+    @State private var closingBalance = ""
+    @State private var interest = ""
+    @State private var paymentDate: Date
+    @State private var notes = ""
+    private let types = ["Fixed savings", "Regular savings", "Accessible savings", "Cash ISA", "Lifetime ISA"]
+
+    init(year: Int) {
+        self.year = year
+        _paymentDate = State(initialValue: Calendar.current.date(from: DateComponents(year: year + 1, month: 4, day: 5))!)
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Closed account") {
+                    TextField("Account name", text: $name)
+                    Picker("Account type", selection: $accountType) {
+                        ForEach(types, id: \.self) { Text($0).tag($0) }
+                    }
+                    TextField("Balance when closed (£)", text: $closingBalance).keyboardType(.decimalPad)
+                    DatePicker("Closing date", selection: $paymentDate, displayedComponents: .date)
+                }
+                Section("Interest earned") {
+                    TextField("Total interest (£)", text: $interest).keyboardType(.decimalPad)
+                    Text("The interest will be recorded against the selected tax year using the payment date.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    TextField("Note (optional)", text: $notes, axis: .vertical).lineLimit(2...4)
+                }
+            }
+            .navigationTitle("Add closed account")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (Double(closingBalance) ?? -1) < 0 || (Double(interest) ?? -1) < 0)
+                }
+            }
+        }
+    }
+    private func save() {
+        guard let balance = Double(closingBalance), let amount = Double(interest), balance >= 0, amount >= 0 else { return }
+        let account = CashAccount(name: name.trimmingCharacters(in: .whitespacesAndNewlines), balance: balance, accountType: accountType)
+        account.isClosed = true
+        account.archivedTaxYear = year
+        account.updatedAt = paymentDate
+        modelContext.insert(account)
+        if amount > 0 {
+            modelContext.insert(CashInterestPayment(date: paymentDate, amount: amount, notes: notes.trimmingCharacters(in: .whitespacesAndNewlines), accountName: account.name))
+        }
+        try? modelContext.save()
+        dismiss()
     }
 }
 
@@ -2761,6 +2954,11 @@ private struct CashInterestPaymentFormView: View {
         .alert("Could not save interest payment", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) { Button("OK", role: .cancel) { saveError = nil } } message: { Text(saveError ?? "Please try again.") }
     }
 
+    private static func taxYearStartYear(for date: Date) -> Int {
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        let year = parts.year ?? Calendar.current.component(.year, from: .now)
+        return (parts.month ?? 1) > 4 || ((parts.month ?? 1) == 4 && (parts.day ?? 1) >= 6) ? year : year - 1
+    }
     private func save() {
         guard let value = Double(amount), value > 0 else { return }
         let cleanNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2773,6 +2971,7 @@ private struct CashInterestPaymentFormView: View {
         }
         if let account, accountMatured {
             account.isClosed = true
+            account.archivedTaxYear = Self.taxYearStartYear(for: date)
             account.updatedAt = .now
         }
         do {
