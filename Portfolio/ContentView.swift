@@ -980,7 +980,7 @@ private struct PortfolioBackup: Codable {
     struct PensionRecord: Codable {var name:String;var totalValue:Double;var updatedAt:Date;init(_ x:PensionBalance){name=x.name;totalValue=x.totalValue;updatedAt=x.updatedAt}}
     struct PrizeRecord: Codable {var accountName:String;var month:Date;var expectedPrize:Double;var actualPrize:Double;var reinvested:Bool?;var recordedAt:Date;init(_ x:PremiumBondPrize){accountName=x.accountName;month=x.month;expectedPrize=x.expectedPrize;actualPrize=x.actualPrize;reinvested=x.reinvested;recordedAt=x.recordedAt}}
     struct DividendRecord: Codable {var holdingSymbol:String;var holdingName:String;var accountType:String;var paymentDate:Date;var amount:Double;var notes:String;var externalID:String?;var importSource:String?;init(_ x:DividendPayment){holdingSymbol=x.holdingSymbol;holdingName=x.holdingName;accountType=x.accountType;paymentDate=x.paymentDate;amount=x.amount;notes=x.notes;externalID=x.externalID;importSource=x.importSource}}
-    struct InterestRecord: Codable {var date:Date;var amount:Double;var notes:String?;var accountName:String?;var transferredOut:Bool?;init(_ x:CashInterestPayment){date=x.date;amount=x.amount;notes=x.notes;accountName=x.accountName;transferredOut=x.transferredOut}}
+    struct InterestRecord: Codable {var date:Date;var amount:Double;var notes:String?;var accountName:String?;var sectionKey:String?;var transferredOut:Bool?;init(_ x:CashInterestPayment){date=x.date;amount=x.amount;notes=x.notes;accountName=x.accountName;sectionKey=x.sectionKey;transferredOut=x.transferredOut}}
     var version:Int=1
     var holdings:[HoldingRecord];var transactions:[TransactionRecord];var snapshots:[SnapshotRecord];var cashAccounts:[CashRecord];var properties:[PropertyRecord];var assetPayments:[AssetPaymentRecord];var pensions:[PensionRecord];var prizes:[PrizeRecord];var dividends:[DividendRecord];var interestPayments:[InterestRecord]
     static func make(from c:ModelContext)throws->Data {
@@ -999,7 +999,7 @@ private struct PortfolioBackup: Codable {
         for r in p.pensions {let x=PensionBalance(name:r.name,totalValue:r.totalValue);x.updatedAt=r.updatedAt;c.insert(x)}
         for r in p.prizes {let x=PremiumBondPrize(accountName:r.accountName,month:r.month,expectedPrize:r.expectedPrize,actualPrize:r.actualPrize,reinvested:r.reinvested ?? false);x.recordedAt=r.recordedAt;c.insert(x)}
         for r in p.dividends {c.insert(DividendPayment(holdingSymbol:r.holdingSymbol,holdingName:r.holdingName,accountType:r.accountType,paymentDate:r.paymentDate,amount:r.amount,notes:r.notes,externalID:r.externalID,importSource:r.importSource))}
-        for r in p.interestPayments {c.insert(CashInterestPayment(date:r.date,amount:r.amount,notes:r.notes ?? "",accountName:r.accountName,transferredOut:r.transferredOut ?? false))}
+        for r in p.interestPayments {c.insert(CashInterestPayment(date:r.date,amount:r.amount,notes:r.notes ?? "",accountName:r.accountName,sectionKey:r.sectionKey,transferredOut:r.transferredOut ?? false))}
         try c.save()
     }
 }
@@ -1735,9 +1735,19 @@ private struct HoldingDetailView: View {
     }
     private var totalDividends: Double { dividends.reduce(0) { $0 + $1.amount } }
     private var interestPayments: [CashInterestPayment] {
-        allInterestPayments.filter { $0.accountName == holding.name }.sorted { $0.date > $1.date }
+        let section = (holding.accountType == "Stocks ISA" || holding.accountType == "Lifetime ISA") ? "ISAs" : "Stocks"
+        return allInterestPayments.filter { $0.accountName == holding.name && ($0.sectionKey == section || $0.sectionKey == nil) }.sorted { $0.date > $1.date }
     }
-    private var totalInterest: Double { interestPayments.reduce(0) { $0 + $1.amount } }
+    private var importedInterestTransactions: [PortfolioTransaction] {
+        guard holding.assetType == "Cash", holding.symbol.caseInsensitiveCompare("T212-CASH") == .orderedSame else { return [] }
+        let sources = (holding.accountType == "Stocks ISA" || holding.accountType == "Lifetime ISA")
+            ? ["Trading212-ISA CSV", "Trading212-ISA API"]
+            : ["Trading212 CSV", "Trading212 API"]
+        return allTransactions.filter { $0.holdingSymbol.caseInsensitiveCompare("T212-CASH") == .orderedSame && $0.type.caseInsensitiveCompare("Interest") == .orderedSame && sources.contains($0.importSource ?? "") }.sorted { $0.date > $1.date }
+    }
+    private var totalInterest: Double {
+        interestPayments.reduce(0) { $0 + $1.amount } + importedInterestTransactions.reduce(0) { $0 + abs($1.cashAmount) }
+    }
     private var currentYearISAAllocation: Double {
         let taxYear = currentISATaxYearStartYear()
         let manual = holding.isaAllowanceTaxYear == taxYear ? (holding.isaAllowanceAllocated ?? 0) : 0
@@ -1790,6 +1800,16 @@ private struct HoldingDetailView: View {
                     if !numbersHidden {
                         Button { showingInterestForm = true } label: {
                             Label("Record interest payment", systemImage: "plus.circle")
+                        }
+                    }
+                    ForEach(importedInterestTransactions) { transaction in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(transaction.date.formatted(date: .abbreviated, time: .omitted))
+                                Text("Trading 212 cash interest").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            PrivacyText(value: abs(transaction.cashAmount).formatted(.currency(code: "GBP"))).fontWeight(.semibold)
                         }
                     }
                     ForEach(interestPayments) { payment in
