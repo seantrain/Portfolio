@@ -3106,10 +3106,9 @@ private struct CashInterestPaymentFormView: View {
                     account.balance += value
                     account.updatedAt = .now
                 } else if let holding {
-                    // Cash positions imported from a brokerage are valued as
-                    // holdings; switch to a manual value so recorded interest
-                    // is reflected immediately and is not overwritten by quote refreshes.
-                    holding.manualValue = holding.marketValue + value
+                    // Brokerage cash positions use one unit per pound.
+                    // Updating units keeps the balance compatible with later imports.
+                    holding.units += value
                     holding.updatedAt = .now
                 }
             }
