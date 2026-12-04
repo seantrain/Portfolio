@@ -657,12 +657,24 @@ struct Trading212ImportView: View {
         let transactions = (try? modelContext.fetch(FetchDescriptor<PortfolioTransaction>())) ?? []
         let accountHoldings = holdings.filter { $0.accountType == "Stocks ISA" }
 
+        // Dividends and interest are investment income, not new ISA
+        // subscriptions. They are imported into the transaction history under
+        // the selected ISA's import source, so subtract them from the cash
+        // balance before treating the remaining cash as contributed capital.
+        let investmentIncome = transactions
+            .filter {
+                $0.date >= start && $0.date < end &&
+                ($0.type == "Dividend" || $0.type == "Interest") &&
+                $0.importSource == importSource
+            }
+            .reduce(0.0) { $0 + max(0, $1.cashAmount) }
+
         for holding in accountHoldings where holding.externalSource == apiSource || holding.externalSource == "Trading212 CSV" {
             let allocation: Double
             if holding.externalID == "CASH" && holding.symbol == "T212-CASH" {
-                // The live Trading 212 cash holding is allocated once as a balance,
-                // never again through cash deposits or other transaction rows.
-                allocation = max(0, holding.marketValue)
+                // Count only net cash funded by ISA subscriptions. Income already
+                // received in this tax year must not consume the allowance.
+                allocation = max(0, holding.marketValue - investmentIncome)
             } else {
                 allocation = transactions
                     .filter {
