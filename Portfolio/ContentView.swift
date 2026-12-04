@@ -1251,9 +1251,7 @@ private struct HoldingSectionView: View {
     @State private var showingAddLifetimeCash = false
     @State private var showingImport = false
     @State private var showingDividendCalendar = false
-    @State private var showingInterestPaymentForm = false
-    @State private var interestPaymentAccount: CashAccount?
-    @State private var interestPaymentHolding: Holding?
+    @State private var showingInterestPayments = false
     @AppStorage("portfolio.sort.holdings.stocksGIA") private var stocksGIASortRawValue = HoldingSort.name.rawValue
     @AppStorage("portfolio.sort.holdings.stocksISA") private var stocksISASortRawValue = HoldingSort.name.rawValue
     @AppStorage("portfolio.sort.holdings.crypto") private var cryptoSortRawValue = HoldingSort.name.rawValue
@@ -1306,9 +1304,22 @@ private struct HoldingSectionView: View {
         let year = currentISATaxYearStartYear()
         let start = Calendar.current.date(from: DateComponents(year: year, month: 4, day: 6)) ?? .distantPast
         let end = Calendar.current.date(from: DateComponents(year: year + 1, month: 4, day: 6)) ?? .distantFuture
-        return allInterestPayments
+        let recorded = allInterestPayments
             .filter { $0.date >= start && $0.date < end && interestTargetNames.contains($0.accountName ?? "") }
             .reduce(0) { $0 + $1.amount }
+        // Trading 212 cash interest is already present in the imported transaction
+        // history. Read it directly so every import refreshes this summary without
+        // requiring duplicate manual interest-payment records.
+        let trading212Prefix = accountType == "Stocks ISA" ? "Trading212-ISA" : "Trading212"
+        let importedCashInterest = allTransactions
+            .filter {
+                $0.holdingSymbol == "T212-CASH" &&
+                $0.type == "Interest" &&
+                $0.date >= start && $0.date < end &&
+                ($0.importSource ?? "").hasPrefix(trading212Prefix)
+            }
+            .reduce(0) { $0 + abs($1.cashAmount) }
+        return recorded + importedCashInterest
     }
     private var filtered: [Holding] {
         if account == "Crypto" { return holdings.filter { $0.assetType == "Crypto" } }
@@ -1444,27 +1455,12 @@ private struct HoldingSectionView: View {
                                     Text("Interest gained this tax year").font(.caption2).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 0)
-                                if !numbersHidden && (!cashHoldingsForInterest.isEmpty || !cashAccountsForInterest.isEmpty) {
-                                    Menu {
-                                        ForEach(cashHoldingsForInterest) { cashHolding in
-                                            Button("Cash · \(cashHolding.name)") {
-                                                interestPaymentHolding = cashHolding
-                                                interestPaymentAccount = nil
-                                                showingInterestPaymentForm = true
-                                            }
-                                        }
-                                        ForEach(cashAccountsForInterest) { cashAccount in
-                                            Button("\(cashAccount.accountType) · \(cashAccount.name)") {
-                                                interestPaymentAccount = cashAccount
-                                                interestPaymentHolding = nil
-                                                showingInterestPaymentForm = true
-                                            }
-                                        }
-                                    } label: {
+                                if !numbersHidden {
+                                    Button { showingInterestPayments = true } label: {
                                         Image(systemName: "plus.circle.fill").font(.title3)
                                     }
                                     .buttonStyle(.borderless)
-                                    .accessibilityLabel("Record ISA or stock cash interest payment")
+                                    .accessibilityLabel("Record cash interest payment")
                                 }
                             }.padding(.top, 4)
                         }
@@ -1584,13 +1580,7 @@ private struct HoldingSectionView: View {
             .sheet(isPresented: $showingDividendCalendar) {
                 DividendCalendarView(holdings: filtered.filter { $0.assetType != "Managed funds" })
             }
-            .sheet(isPresented: $showingInterestPaymentForm) {
-                if let interestPaymentAccount {
-                    CashInterestPaymentFormView(account: interestPaymentAccount)
-                } else if let interestPaymentHolding {
-                    CashInterestPaymentFormView(holding: interestPaymentHolding)
-                }
-            }
+            .sheet(isPresented: $showingInterestPayments) { CashInterestPaymentsView() }
         }
     }
 }

@@ -494,11 +494,12 @@ struct Trading212ImportView: View {
             let holdingCount = rebuildCSVHoldings(from: events)
             let replacementSymbols = transactionSymbols(for: events, source: "Trading212 CSV")
             let result = try importEvents(events, source: transactionImportSource, replacingSymbols: replacementSymbols)
+            let importedCashInterest = trading212CashInterestTotal(importSource: transactionImportSource)
             if automaticallyAllocateISA {
                 automaticallyAllocateISAAllowance(importSource: transactionImportSource)
             }
             try modelContext.save()
-            statusMessage = "CSV import complete. \(holdingCount) positions reconstructed from exported trades. " + result.summary + " Existing Trading 212 transaction history for these holdings was replaced. For accurate positions, export the full available history."
+            statusMessage = "CSV import complete. \(holdingCount) positions reconstructed from exported trades. Trading 212 cash interest detected: \(importedCashInterest.formatted(.currency(code: "GBP"))). " + result.summary + " Existing Trading 212 transaction history for these holdings was replaced. For accurate positions, export the full available history."
         } catch {
             statusMessage = error.localizedDescription
         }
@@ -529,6 +530,7 @@ struct Trading212ImportView: View {
             events += payload.cashTransactions.compactMap { makeAPIEvent($0, forcedType: nil) }
             let replacementSymbols = transactionSymbols(for: events, source: apiSource)
             let result = try importEvents(events, source: apiSource + " API", replacingSymbols: replacementSymbols)
+            let importedCashInterest = trading212CashInterestTotal(importSource: apiSource + " API")
             let dividendCount = syncAPIDividends(payload.dividends)
             let cashDetails = payload.summary["cash"] as? [String: Any] ?? [:]
             let cash = numeric(cashDetails, keys: ["availableToTrade"]) +
@@ -541,10 +543,26 @@ struct Trading212ImportView: View {
                 automaticallyAllocateISAAllowance(importSource: apiSource + " API")
             }
             try modelContext.save()
-            statusMessage = "API sync complete. \(holdingCount) open positions synchronised and \(dividendCount) dividends updated. " + result.summary
+            statusMessage = "API sync complete. \(holdingCount) open positions synchronised and \(dividendCount) dividends updated. Trading 212 cash interest detected: \(importedCashInterest.formatted(.currency(code: "GBP"))). " + result.summary
         } catch {
             statusMessage = error.localizedDescription
         }
+    }
+
+    @MainActor
+    private func trading212CashInterestTotal(importSource: String) -> Double {
+        let year = currentISATaxYearStartYear()
+        let start = Calendar.current.date(from: DateComponents(year: year, month: 4, day: 6)) ?? .distantPast
+        let end = Calendar.current.date(from: DateComponents(year: year + 1, month: 4, day: 6)) ?? .distantFuture
+        let transactions = (try? modelContext.fetch(FetchDescriptor<PortfolioTransaction>())) ?? []
+        return transactions
+            .filter {
+                $0.holdingSymbol == "T212-CASH" &&
+                $0.type == "Interest" &&
+                $0.date >= start && $0.date < end &&
+                $0.importSource == importSource
+            }
+            .reduce(0) { $0 + abs($1.cashAmount) }
     }
 
     private func canonicalDividendTicker(_ value: String) -> String {
