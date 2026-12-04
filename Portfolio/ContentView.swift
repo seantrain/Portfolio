@@ -159,14 +159,14 @@ private func portfolioDailyChange(
 }
 
 private struct DailyChangeSummary: View {
-    @Environment(\\.portfolioNumbersHidden) private var numbersHidden
+    @Environment(\.portfolioNumbersHidden) private var numbersHidden
     let change: PortfolioDailyChange?
 
     var body: some View {
         if let change {
             let sign = change.amount >= 0 ? "+" : "−"
             let amount = abs(change.amount).formatted(.currency(code: "GBP"))
-            Text("\\(sign)\\(amount) (\\(String(format: "%+.2f%%", change.percentage))) · 24h")
+            Text("\(sign)\(amount) (\(String(format: "%+.2f%%", change.percentage))) · 24h")
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(numbersHidden ? Color.secondary : (change.amount > 0 ? Color.green : (change.amount < 0 ? Color.red : Color.secondary)))
