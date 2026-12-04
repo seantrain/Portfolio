@@ -2655,22 +2655,16 @@ private struct PreviousCashYearsView: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \CashAccount.name) private var allAccounts: [CashAccount]
     @Query(sort: \CashInterestPayment.date, order: .reverse) private var allPayments: [CashInterestPayment]
-    @AppStorage("portfolio.cash.previousTaxYears") private var storedYears = ""
     @State private var selectedYear: Int?
     @State private var showingAddAccount = false
 
     private func taxYearTitle(_ year: Int) -> String {
-        String(format: "%d/%02d", locale: Locale(identifier: "en_GB"), year, (year + 1) % 100)
+        "\(year)/\(String(format: "%02d", (year + 1) % 100))"
     }
     private var years: [Int] {
-        let saved = storedYears.split(separator: ",").compactMap { Int($0) }
-        let archived = allAccounts.compactMap(\.archivedTaxYear)
-        let paymentYears = allPayments.map { payment in
-            let parts = Calendar.current.dateComponents([.year, .month, .day], from: payment.date)
-            let year = parts.year ?? 2026
-            return (parts.month ?? 1) > 4 || ((parts.month ?? 1) == 4 && (parts.day ?? 1) >= 6) ? year : year - 1
-        }
-        return Array(Set(saved + archived + paymentYears.filter { $0 < Self.currentTaxYearStartYear() })).sorted(by: >)
+        // A tax-year tab exists only while at least one closed account is
+        // archived against that year. Interest payments alone do not create tabs.
+        Array(Set(allAccounts.filter { $0.isClosed }.compactMap(\.archivedTaxYear))).sorted(by: >)
     }
     private var yearAccounts: [CashAccount] {
         allAccounts.filter { $0.archivedTaxYear == selectedYear }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -2708,7 +2702,7 @@ private struct PreviousCashYearsView: View {
                             }.padding(.vertical, 4)
                         }
                     }
-                    if let selectedYear {
+                    if let selectedYear, years.contains(selectedYear) {
                         Section("Interest received in \(taxYearTitle(selectedYear))") {
                             LabeledContent("Total recorded interest") {
                                 PrivacyText(value: totalInterest.formatted(.currency(code: "GBP"))).fontWeight(.semibold)
@@ -2776,10 +2770,9 @@ private struct PreviousCashYearsView: View {
     }
 
     private func addYear() {
-        let next = (years.min() ?? Self.currentTaxYearStartYear()) - 1
-        let updated = Array(Set(years + [next])).sorted(by: >)
-        storedYears = updated.map(String.init).joined(separator: ",")
-        selectedYear = next
+        // Select a year for the new archived account without creating a tab.
+        // The tab appears automatically once an account is saved for that year.
+        selectedYear = (years.min() ?? Self.currentTaxYearStartYear()) - 1
     }
     private static func currentTaxYearStartYear() -> Int {
         let parts = Calendar.current.dateComponents([.year, .month, .day], from: .now)
