@@ -120,8 +120,13 @@ struct MarketPriceService {
         let quote = try await fetchYahooQuote(symbol: cleaned)
         guard quote.price > 0 else { throw PriceError.noQuote }
 
+        // Yahoo reports many London-listed shares in GBp (pence), not GBP.
+        // Treating GBp as GBP overstates the holding value by 100x.
+        if quote.currency == "GBp" || quote.currency.uppercased() == "GBX" {
+            return Price(gbp: quote.price / 100, sourceCurrency: "GBP", sourceName: "Yahoo Finance")
+        }
         if quote.currency.uppercased() == "GBP" {
-            return Price(gbp: quote.price, sourceCurrency: quote.currency, sourceName: "Yahoo Finance")
+            return Price(gbp: quote.price, sourceCurrency: "GBP", sourceName: "Yahoo Finance")
         }
 
         let fxSymbol = quote.currency.uppercased() + "GBP=X"
@@ -211,33 +216,39 @@ struct MarketPriceService {
             throw PriceError.noQuote
         }
 
-        // Yahoo exposes pre-market and post-market quotes separately from the
-        // regular-session price. Only use an extended-hours quote when its
-        // timestamp is newer than the latest regular-session quote; this avoids
-        // accidentally carrying yesterday's extended quote into the next session.
-        let regularPrice = (meta["regularMarketPrice"] as? NSNumber)?.doubleValue
-        let regularTime = (meta["regularMarketTime"] as? NSNumber)?.doubleValue ?? 0
-        let extendedQuotes: [(price: Double, time: Double)] = [
-            ("preMarketPrice", "preMarketTime"),
-            ("postMarketPrice", "postMarketTime")
-        ].compactMap { keys in
-            let priceKey = keys.0
-            let timeKey = keys.1
-            guard
-                let price = (meta[priceKey] as? NSNumber)?.doubleValue,
-                price > 0,
-                let time = (meta[timeKey] as? NSNumber)?.doubleValue,
-                time > regularTime
-            else { return nil }
-            return (price, time)
+        // Compare timestamped regular, pre/post-market and intraday values.
+        // This prevents a stale regular-market value winning over a newer
+        // extended-hours quote or the latest live one-minute candle.
+        var candidates: [(price: Double, time: Double)] = []
+        if let price = (meta["regularMarketPrice"] as? NSNumber)?.doubleValue,
+           price > 0,
+           let time = (meta["regularMarketTime"] as? NSNumber)?.doubleValue {
+            candidates.append((price, time))
         }
-
-        if let latestExtended = extendedQuotes.max(by: { $0.time < $1.time }) {
-            return (latestExtended.price, currency)
+        for (priceKey, timeKey) in [("preMarketPrice", "preMarketTime"), ("postMarketPrice", "postMarketTime")] {
+            if let price = (meta[priceKey] as? NSNumber)?.doubleValue,
+               price > 0,
+               let time = (meta[timeKey] as? NSNumber)?.doubleValue,
+               time > 0 {
+                candidates.append((price, time))
+            }
         }
-        if let regularPrice, regularPrice > 0 {
-            return (regularPrice, currency)
+        if let timestamps = result["timestamp"] as? [NSNumber],
+           let indicators = result["indicators"] as? [String: Any],
+           let quoteGroups = indicators["quote"] as? [[String: Any]],
+           let firstQuote = quoteGroups.first,
+           let closes = firstQuote["close"] as? [Any] {
+            for index in closes.indices.reversed() {
+                guard index < timestamps.count,
+                      let close = closes[index] as? NSNumber,
+                      close.doubleValue > 0 else { continue }
+                candidates.append((close.doubleValue, timestamps[index].doubleValue + 60))
+                break
+            }
         }
-        throw PriceError.noQuote
+        guard let latest = candidates.max(by: { $0.time < $1.time }) else {
+            throw PriceError.noQuote
+        }
+        return (latest.price, currency)
     }
 }

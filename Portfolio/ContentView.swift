@@ -277,11 +277,13 @@ final class CashInterestPayment {
     var amount: Double
     var notes: String = ""
     var accountName: String? = nil
-    init(date: Date = .now, amount: Double, notes: String = "", accountName: String? = nil) {
+    var transferredOut: Bool = false
+    init(date: Date = .now, amount: Double, notes: String = "", accountName: String? = nil, transferredOut: Bool = false) {
         self.date = date
         self.amount = amount
         self.notes = notes
         self.accountName = accountName
+        self.transferredOut = transferredOut
     }
 }
 
@@ -976,7 +978,7 @@ private struct PortfolioBackup: Codable {
     struct PensionRecord: Codable {var name:String;var totalValue:Double;var updatedAt:Date;init(_ x:PensionBalance){name=x.name;totalValue=x.totalValue;updatedAt=x.updatedAt}}
     struct PrizeRecord: Codable {var accountName:String;var month:Date;var expectedPrize:Double;var actualPrize:Double;var reinvested:Bool?;var recordedAt:Date;init(_ x:PremiumBondPrize){accountName=x.accountName;month=x.month;expectedPrize=x.expectedPrize;actualPrize=x.actualPrize;reinvested=x.reinvested;recordedAt=x.recordedAt}}
     struct DividendRecord: Codable {var holdingSymbol:String;var holdingName:String;var accountType:String;var paymentDate:Date;var amount:Double;var notes:String;var externalID:String?;var importSource:String?;init(_ x:DividendPayment){holdingSymbol=x.holdingSymbol;holdingName=x.holdingName;accountType=x.accountType;paymentDate=x.paymentDate;amount=x.amount;notes=x.notes;externalID=x.externalID;importSource=x.importSource}}
-    struct InterestRecord: Codable {var date:Date;var amount:Double;var notes:String?;var accountName:String?;init(_ x:CashInterestPayment){date=x.date;amount=x.amount;notes=x.notes;accountName=x.accountName}}
+    struct InterestRecord: Codable {var date:Date;var amount:Double;var notes:String?;var accountName:String?;var transferredOut:Bool?;init(_ x:CashInterestPayment){date=x.date;amount=x.amount;notes=x.notes;accountName=x.accountName;transferredOut=x.transferredOut}}
     var version:Int=1
     var holdings:[HoldingRecord];var transactions:[TransactionRecord];var snapshots:[SnapshotRecord];var cashAccounts:[CashRecord];var properties:[PropertyRecord];var assetPayments:[AssetPaymentRecord];var pensions:[PensionRecord];var prizes:[PrizeRecord];var dividends:[DividendRecord];var interestPayments:[InterestRecord]
     static func make(from c:ModelContext)throws->Data {
@@ -995,7 +997,7 @@ private struct PortfolioBackup: Codable {
         for r in p.pensions {let x=PensionBalance(name:r.name,totalValue:r.totalValue);x.updatedAt=r.updatedAt;c.insert(x)}
         for r in p.prizes {let x=PremiumBondPrize(accountName:r.accountName,month:r.month,expectedPrize:r.expectedPrize,actualPrize:r.actualPrize,reinvested:r.reinvested ?? false);x.recordedAt=r.recordedAt;c.insert(x)}
         for r in p.dividends {c.insert(DividendPayment(holdingSymbol:r.holdingSymbol,holdingName:r.holdingName,accountType:r.accountType,paymentDate:r.paymentDate,amount:r.amount,notes:r.notes,externalID:r.externalID,importSource:r.importSource))}
-        for r in p.interestPayments {c.insert(CashInterestPayment(date:r.date,amount:r.amount,notes:r.notes ?? "",accountName:r.accountName))}
+        for r in p.interestPayments {c.insert(CashInterestPayment(date:r.date,amount:r.amount,notes:r.notes ?? "",accountName:r.accountName,transferredOut:r.transferredOut ?? false))}
         try c.save()
     }
 }
@@ -2268,17 +2270,6 @@ private struct AddHoldingView: View {
     }
 
     private var isManagedFund: Bool { !cryptoOnly && category == "Managed funds" }
-    private var existingHoldingOptions: [Holding] {
-        var seen = Set<String>()
-        return allHoldings.filter { candidate in
-            guard candidate.assetType == (cryptoOnly ? "Crypto" : category) else { return false }
-            let key = candidate.assetType == "Managed funds"
-                ? candidate.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                : candidate.symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            guard !key.isEmpty, seen.insert(key).inserted else { return false }
-            return true
-        }
-    }
     private var existingPlatformNames: [String] {
         var names = Set<String>()
         for candidate in allHoldings {
@@ -2291,17 +2282,6 @@ private struct AddHoldingView: View {
         return names.sorted { left, right in
             left.localizedCaseInsensitiveCompare(right) == .orderedAscending
         }
-    }
-    private func selectExistingHolding(_ selected: Holding) {
-        name = selected.name
-        symbol = selected.symbol
-        category = selected.assetType
-        if !cryptoOnly, let selectedAccount = selected.accountType { account = selectedAccount }
-        if let selectedPlatform = selected.platformName { platformName = selectedPlatform }
-        units = ""
-        averagePrice = ""
-        currentPrice = ""
-        totalValue = ""
     }
     private var usesTotalValue: Bool { isManagedFund && units.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var allocationValue: Double {
@@ -2332,23 +2312,6 @@ private struct AddHoldingView: View {
         NavigationStack {
             Form {
                 Section("Asset") {
-                    if holding == nil && !existingHoldingOptions.isEmpty {
-                        Menu {
-                            ForEach(existingHoldingOptions) { existing in
-                                Button {
-                                    selectExistingHolding(existing)
-                                } label: {
-                                    VStack(alignment: .leading) {
-                                        Text(existing.name)
-                                        Text(existing.assetType == "Managed funds" ? "Managed fund" : existing.symbol)
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        } label: {
-                            Label("Select existing holding", systemImage: "tray.full")
-                        }
-                    }
                     TextField("Name", text: $name)
                     if !isManagedFund { TextField("Ticker / symbol", text: $symbol).textInputAutocapitalization(.characters) }
                     if cryptoOnly {
@@ -2696,6 +2659,9 @@ private struct PreviousCashYearsView: View {
     @State private var selectedYear: Int?
     @State private var showingAddAccount = false
 
+    private func taxYearTitle(_ year: Int) -> String {
+        String(format: "%d/%02d", locale: Locale(identifier: "en_GB"), year, (year + 1) % 100)
+    }
     private var years: [Int] {
         let saved = storedYears.split(separator: ",").compactMap { Int($0) }
         let archived = allAccounts.compactMap(\.archivedTaxYear)
@@ -2731,7 +2697,7 @@ private struct PreviousCashYearsView: View {
                                     Button {
                                         selectedYear = year
                                     } label: {
-                                        Text("\(year)/\(String(year + 1).suffix(2))")
+                                        Text(taxYearTitle(year))
                                             .font(.subheadline.weight(.semibold))
                                             .padding(.horizontal, 14).padding(.vertical, 8)
                                             .background(selectedYear == year ? Color.accentColor : Color.secondary.opacity(0.14))
@@ -2743,7 +2709,7 @@ private struct PreviousCashYearsView: View {
                         }
                     }
                     if let selectedYear {
-                        Section("Interest received in \(selectedYear)/\(String(selectedYear + 1).suffix(2))") {
+                        Section("Interest received in \(taxYearTitle(selectedYear))") {
                             LabeledContent("Total recorded interest") {
                                 PrivacyText(value: totalInterest.formatted(.currency(code: "GBP"))).fontWeight(.semibold)
                             }
@@ -2993,7 +2959,7 @@ private struct CashInterestPaymentFormView: View {
     @Environment(\.dismiss) private var dismiss
     let payment: CashInterestPayment?
     let account: CashAccount?
-    @State private var accountMatured: Bool
+    @State private var transferredOut: Bool
     @State private var date: Date
     @State private var amount: String
     @State private var notes: String
@@ -3002,7 +2968,7 @@ private struct CashInterestPaymentFormView: View {
     init(payment: CashInterestPayment? = nil, account: CashAccount? = nil) {
         self.payment = payment
         self.account = account
-        _accountMatured = State(initialValue: false)
+        _transferredOut = State(initialValue: payment?.transferredOut ?? false)
         _date = State(initialValue: payment?.date ?? .now)
         _amount = State(initialValue: payment.map { String($0.amount) } ?? "")
         _notes = State(initialValue: payment?.notes ?? "")
@@ -3014,17 +2980,15 @@ private struct CashInterestPaymentFormView: View {
                 Section("Interest details") {
                     DatePicker("Payment date", selection: $date, displayedComponents: .date)
                     TextField("Interest received (£)", text: $amount).keyboardType(.decimalPad)
+                    if account != nil {
+                        Toggle("Interest transferred out", isOn: $transferredOut)
+                        Text("If off, the interest is added to this account's cash balance. If on, it is recorded for tax tracking but not added to the balance.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 Section("Note (optional)") {
                     TextField("Reason or details", text: $notes, axis: .vertical)
                         .lineLimit(2...5)
-                }
-                if account != nil {
-                    Section("Account status") {
-                        Toggle("Account matured", isOn: $accountMatured)
-                        Text("Selecting this option will close the savings account and remove it from your active cash balances. The account and its payment history will remain in your data.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
                 }
             }
             .navigationTitle(payment == nil ? "Record interest" : "Edit interest")
@@ -3039,11 +3003,6 @@ private struct CashInterestPaymentFormView: View {
         .alert("Could not save interest payment", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) { Button("OK", role: .cancel) { saveError = nil } } message: { Text(saveError ?? "Please try again.") }
     }
 
-    private static func taxYearStartYear(for date: Date) -> Int {
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
-        let year = parts.year ?? Calendar.current.component(.year, from: .now)
-        return (parts.month ?? 1) > 4 || ((parts.month ?? 1) == 4 && (parts.day ?? 1) >= 6) ? year : year - 1
-    }
     private func save() {
         guard let value = Double(amount), value > 0 else { return }
         let cleanNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3051,13 +3010,13 @@ private struct CashInterestPaymentFormView: View {
             payment.date = date
             payment.amount = value
             payment.notes = cleanNotes
+            payment.transferredOut = transferredOut
         } else {
-            modelContext.insert(CashInterestPayment(date: date, amount: value, notes: cleanNotes, accountName: account?.name))
-        }
-        if let account, accountMatured {
-            account.isClosed = true
-            account.archivedTaxYear = Self.taxYearStartYear(for: date)
-            account.updatedAt = .now
+            modelContext.insert(CashInterestPayment(date: date, amount: value, notes: cleanNotes, accountName: account?.name, transferredOut: transferredOut))
+            if let account, !transferredOut {
+                account.balance += value
+                account.updatedAt = .now
+            }
         }
         do {
             try modelContext.save()
@@ -3246,6 +3205,7 @@ private struct CashAccountFormView: View {
     @State private var numberOfDeposits: String
     @State private var interestPaymentDate: Date
     @State private var isaAllowanceAllocated: String
+    @State private var isClosed: Bool
     private let accountTypes = ["Accessible savings", "Fixed savings", "Regular savings", "Cash ISA", "Lifetime ISA", "Premium Bonds", "Current account", "Credit card", "Loan", "Overdraft"]
 
     init(account: CashAccount? = nil, defaultAccountType: String = "Accessible savings") {
@@ -3262,6 +3222,7 @@ private struct CashAccountFormView: View {
         _numberOfDeposits = State(initialValue: account?.numberOfDeposits.map { String($0) } ?? "0")
         _interestPaymentDate = State(initialValue: account?.interestPaymentDate ?? .now)
         _isaAllowanceAllocated = State(initialValue: account?.isaAllowanceTaxYear == currentISATaxYearStartYear() ? (account?.isaAllowanceAllocated.map { String($0) } ?? "") : "")
+        _isClosed = State(initialValue: account?.isClosed ?? false)
     }
     var body: some View {
         NavigationStack {
@@ -3305,6 +3266,13 @@ private struct CashAccountFormView: View {
                         }
                     }
                 }
+                if account != nil {
+                    Section("Account status") {
+                        Toggle("Account matured / closed", isOn: $isClosed)
+                        Text("Closing the account removes it from active cash balances but keeps the account and its interest history in Previous tax years.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
                 if ["Cash ISA", "Lifetime ISA"].contains(accountType) {
                     Section("ISA allowance") {
                         TextField("Amount allocated this tax year (£)", text: $isaAllowanceAllocated).keyboardType(.decimalPad)
@@ -3344,6 +3312,15 @@ private struct CashAccountFormView: View {
             } else {
                 account.isaAllowanceAllocated = nil
                 account.isaAllowanceTaxYear = nil
+            }
+            account.isClosed = isClosed
+            if isClosed {
+                let closureDate = hasMaturityDate ? maturityDate : .now
+                let parts = Calendar.current.dateComponents([.year, .month, .day], from: closureDate)
+                let year = parts.year ?? Calendar.current.component(.year, from: .now)
+                account.archivedTaxYear = (parts.month ?? 1) > 4 || ((parts.month ?? 1) == 4 && (parts.day ?? 1) >= 6) ? year : year - 1
+            } else {
+                account.archivedTaxYear = nil
             }
             account.updatedAt = .now
         } else {
