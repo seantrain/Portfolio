@@ -829,8 +829,8 @@ struct Trading212ImportView: View {
         let all = (try? modelContext.fetch(FetchDescriptor<Holding>())) ?? []
         let accountCash = all.first(where: {
             $0.externalID == "CASH" &&
-            ($0.externalSource == source ||
-             ($0.externalSource == "Trading212 CSV" && ($0.accountType ?? "Stocks GIA") == accountType))
+            ($0.externalSource == source || $0.externalSource == "Trading212 CSV") &&
+            ($0.accountType ?? "Stocks GIA") == accountType
         })
         if let accountCash {
             accountCash.externalSource = source
@@ -892,8 +892,8 @@ struct Trading212ImportView: View {
             let all = (try? modelContext.fetch(FetchDescriptor<Holding>())) ?? []
             let existing = all.first(where: {
                 $0.symbol.caseInsensitiveCompare(symbol) == .orderedSame &&
-                ($0.externalSource == source ||
-                 ($0.externalSource == "Trading212 CSV" && ($0.accountType ?? "Stocks GIA") == accountType))
+                ($0.externalSource == source || $0.externalSource == "Trading212 CSV") &&
+                ($0.accountType ?? "Stocks GIA") == accountType
             })
             let name = trades.first(where: { !$0.name.isEmpty })?.name ?? symbol
             if let existing {
