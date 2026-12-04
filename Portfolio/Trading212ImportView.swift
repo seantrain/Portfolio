@@ -551,8 +551,12 @@ struct Trading212ImportView: View {
 
     @MainActor
     private func trading212CashInterestTotal(importSource: String) -> Double {
-        let year = currentISATaxYearStartYear()
-        let start = Calendar.current.date(from: DateComponents(year: year, month: 4, day: 6)) ?? .distantPast
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        let calendarYear = calendar.component(.year, from: today)
+        let aprilSixth = calendar.date(from: DateComponents(year: calendarYear, month: 4, day: 6)) ?? .distantPast
+        let year = today >= aprilSixth ? calendarYear : calendarYear - 1
+        let start = calendar.date(from: DateComponents(year: year, month: 4, day: 6)) ?? .distantPast
         let end = Calendar.current.date(from: DateComponents(year: year + 1, month: 4, day: 6)) ?? .distantFuture
         let transactions = (try? modelContext.fetch(FetchDescriptor<PortfolioTransaction>())) ?? []
         return transactions
