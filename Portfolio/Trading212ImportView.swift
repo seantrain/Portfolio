@@ -491,9 +491,9 @@ struct Trading212ImportView: View {
             let rows = try Trading212CSV.rows(from: csvText)
             let events = rows.compactMap { makeCSVEvent($0) }
             guard !events.isEmpty else { throw Trading212ImportError.invalidCSV }
-            let holdingCount = rebuildCSVHoldings(from: events)
-            ensureCashHolding(source: "Trading212 CSV")
-            let replacementSymbols = transactionSymbols(for: events, source: "Trading212 CSV")
+            let holdingCount = rebuildCSVHoldings(from: events, source: transactionImportSource)
+            ensureCashHolding(source: transactionImportSource)
+            let replacementSymbols = transactionSymbols(for: events, source: transactionImportSource)
             let result = try importEvents(events, source: transactionImportSource, replacingSymbols: replacementSymbols)
             let importedCashInterest = trading212CashInterestTotal(importSource: transactionImportSource)
             if automaticallyAllocateISA {
@@ -690,7 +690,7 @@ struct Trading212ImportView: View {
             }
             .reduce(0.0) { $0 + max(0, $1.cashAmount) }
 
-        for holding in accountHoldings where holding.externalSource == apiSource || holding.externalSource == "Trading212 CSV" {
+        for holding in accountHoldings where holding.externalSource == apiSource || holding.externalSource == transactionImportSource {
             let allocation: Double
             if holding.externalID == "CASH" && holding.symbol == "T212-CASH" {
                 // Count only net cash funded by ISA subscriptions. Income already
@@ -722,6 +722,14 @@ struct Trading212ImportView: View {
         return symbols
     }
 
+    private func isTrading212ImportSourceForSelectedAccount(_ importSource: String?) -> Bool {
+        guard let importSource, importSource.contains("Trading212") else { return false }
+        if accountType == "Stocks ISA" {
+            return importSource.hasPrefix("Trading212-ISA")
+        }
+        return importSource.hasPrefix("Trading212") && !importSource.hasPrefix("Trading212-ISA")
+    }
+
     @MainActor
     private func importEvents(_ events: [ImportedEvent], source: String,
                               replacingSymbols: Set<String>) throws -> Trading212ImportResult {
@@ -730,7 +738,7 @@ struct Trading212ImportView: View {
         // User-created transactions and transactions belonging to other accounts remain untouched.
         for transaction in existing where
             replacingSymbols.contains(transaction.holdingSymbol) &&
-            transaction.importSource?.contains("Trading212") == true {
+            isTrading212ImportSourceForSelectedAccount(transaction.importSource) {
             modelContext.delete(transaction)
         }
 
@@ -819,7 +827,20 @@ struct Trading212ImportView: View {
     @MainActor
     private func ensureCashHolding(source: String) {
         let all = (try? modelContext.fetch(FetchDescriptor<Holding>())) ?? []
-        guard !all.contains(where: { $0.externalSource == source && $0.externalID == "CASH" }) else { return }
+        let accountCash = all.first(where: {
+            $0.externalID == "CASH" &&
+            ($0.externalSource == source ||
+             ($0.externalSource == "Trading212 CSV" && ($0.accountType ?? "Stocks GIA") == accountType))
+        })
+        if let accountCash {
+            accountCash.externalSource = source
+            accountCash.accountType = accountType == "Stocks ISA" ? "Stocks ISA" : nil
+            if accountCash.platformName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+                accountCash.platformName = "Trading 212"
+            }
+            try? modelContext.save()
+            return
+        }
         modelContext.insert(Holding(name: "Trading 212 cash", symbol: "T212-CASH", assetType: "Cash",
                                     units: 0, averageBuyPrice: 1, currentPrice: 1,
                                     externalSource: source, externalID: "CASH", accountType: accountType == "Stocks ISA" ? "Stocks ISA" : nil,
@@ -849,7 +870,7 @@ struct Trading212ImportView: View {
     }
 
     @MainActor
-    private func rebuildCSVHoldings(from events: [ImportedEvent]) -> Int {
+    private func rebuildCSVHoldings(from events: [ImportedEvent], source: String) -> Int {
         let grouped = Dictionary(grouping: events.filter { ($0.type == "Buy" || $0.type == "Sell") && !$0.symbol.isEmpty }, by: \.symbol)
         var updated = 0
         for (symbol, trades) in grouped {
@@ -869,12 +890,16 @@ struct Trading212ImportView: View {
             }
             guard units > 0 else { continue }
             let all = (try? modelContext.fetch(FetchDescriptor<Holding>())) ?? []
-            let existing = all.first(where: { $0.symbol.caseInsensitiveCompare(symbol) == .orderedSame })
+            let existing = all.first(where: {
+                $0.symbol.caseInsensitiveCompare(symbol) == .orderedSame &&
+                ($0.externalSource == source ||
+                 ($0.externalSource == "Trading212 CSV" && ($0.accountType ?? "Stocks GIA") == accountType))
+            })
             let name = trades.first(where: { !$0.name.isEmpty })?.name ?? symbol
             if let existing {
                 existing.units = units
                 existing.averageBuyPrice = cost / units
-                existing.externalSource = "Trading212 CSV"
+                existing.externalSource = source
                 existing.externalID = symbol
                 existing.accountType = accountType == "Stocks ISA" ? "Stocks ISA" : nil
                 if existing.platformName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
@@ -884,7 +909,7 @@ struct Trading212ImportView: View {
             } else {
                 modelContext.insert(Holding(name: name, symbol: symbol, assetType: inferAssetType(ticker: symbol, name: name),
                                             units: units, averageBuyPrice: cost / units, currentPrice: 0,
-                                            externalSource: "Trading212 CSV", externalID: symbol,
+                                            externalSource: source, externalID: symbol,
                                             accountType: accountType == "Stocks ISA" ? "Stocks ISA" : nil,
                                             platformName: "Trading 212"))
             }
