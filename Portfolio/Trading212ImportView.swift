@@ -492,6 +492,7 @@ struct Trading212ImportView: View {
             let events = rows.compactMap { makeCSVEvent($0) }
             guard !events.isEmpty else { throw Trading212ImportError.invalidCSV }
             let holdingCount = rebuildCSVHoldings(from: events)
+            ensureCashHolding(source: "Trading212 CSV")
             let replacementSymbols = transactionSymbols(for: events, source: "Trading212 CSV")
             let result = try importEvents(events, source: transactionImportSource, replacingSymbols: replacementSymbols)
             let importedCashInterest = trading212CashInterestTotal(importSource: transactionImportSource)
@@ -536,9 +537,7 @@ struct Trading212ImportView: View {
             let cash = numeric(cashDetails, keys: ["availableToTrade"]) +
                 numeric(cashDetails, keys: ["inPies"]) +
                 numeric(cashDetails, keys: ["reservedForOrders"])
-            if cash > 0 {
-                upsertCashHolding(cash, source: apiSource)
-            }
+            upsertCashHolding(cash, source: apiSource)
             if automaticallyAllocateISA {
                 automaticallyAllocateISAAllowance(importSource: apiSource + " API")
             }
@@ -815,6 +814,17 @@ struct Trading212ImportView: View {
         }
         try? modelContext.save()
         return count
+    }
+
+    @MainActor
+    private func ensureCashHolding(source: String) {
+        let all = (try? modelContext.fetch(FetchDescriptor<Holding>())) ?? []
+        guard !all.contains(where: { $0.externalSource == source && $0.externalID == "CASH" }) else { return }
+        modelContext.insert(Holding(name: "Trading 212 cash", symbol: "T212-CASH", assetType: "Cash",
+                                    units: 0, averageBuyPrice: 1, currentPrice: 1,
+                                    externalSource: source, externalID: "CASH", accountType: accountType == "Stocks ISA" ? "Stocks ISA" : nil,
+                                    platformName: "Trading 212"))
+        try? modelContext.save()
     }
 
     @MainActor

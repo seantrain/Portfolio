@@ -140,6 +140,41 @@ private enum HistoryRange: String, CaseIterable, Identifiable {
         }
     }
 }
+private struct PortfolioDailyChange {
+    let amount: Double
+    let percentage: Double
+}
+
+private func portfolioDailyChange(
+    snapshots: [PortfolioSnapshot],
+    currentValue: Double,
+    historicalValue: (PortfolioSnapshot) -> Double?
+) -> PortfolioDailyChange? {
+    let cutoff = Date.now.addingTimeInterval(-23 * 60 * 60)
+    guard let baseline = snapshots.last(where: { $0.capturedAt <= cutoff }),
+          let previousValue = historicalValue(baseline),
+          previousValue > 0 else { return nil }
+    let amount = currentValue - previousValue
+    return PortfolioDailyChange(amount: amount, percentage: amount / previousValue * 100)
+}
+
+private struct DailyChangeSummary: View {
+    @Environment(\\.portfolioNumbersHidden) private var numbersHidden
+    let change: PortfolioDailyChange?
+
+    var body: some View {
+        if let change {
+            let sign = change.amount >= 0 ? "+" : "−"
+            let amount = abs(change.amount).formatted(.currency(code: "GBP"))
+            Text("\\(sign)\\(amount) (\\(String(format: "%+.2f%%", change.percentage))) · 24h")
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(numbersHidden ? Color.secondary : (change.amount > 0 ? Color.green : (change.amount < 0 ? Color.red : Color.secondary)))
+                .accessibilityLabel("24 hour change")
+        }
+    }
+}
+
 private struct PortfolioHistoryPoint: Identifiable {
     let date: Date
     let value: Double
@@ -780,6 +815,10 @@ private struct OverviewTabView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Total net worth. Tap to hide portfolio values.")
+                DailyChangeSummary(change: portfolioDailyChange(snapshots: snapshots, currentValue: totalValue) { point in
+                    guard let stocks = point.stocksValue, let isa = point.stocksISAValue, let cash = point.cashValue, let crypto = point.cryptoValue, let property = point.propertyValue else { return nil }
+                    return stocks + isa + cash + crypto + property + (point.pensionValue ?? 0)
+                })
                 Text("Combined value across all seven portfolio areas").font(.caption).foregroundStyle(.secondary)
             }
             .padding(20).frame(maxWidth: .infinity, alignment: .leading)
@@ -842,6 +881,7 @@ private struct PensionTabView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         PrivacyText(value: value.formatted(.currency(code: "GBP")))
                             .font(.system(size: 32, weight: .bold, design: .rounded))
+                        DailyChangeSummary(change: portfolioDailyChange(snapshots: snapshots, currentValue: value) { $0.pensionValue })
                         Text(pensions.count == 1 ? "Total value across 1 pension" : "Total value across \(pensions.count) pensions")
                             .font(.caption).foregroundStyle(.secondary)
                     }.padding(.vertical, 6)
@@ -1390,6 +1430,7 @@ private struct HoldingSectionView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 5) {
                         PrivacyText(value: total.formatted(.currency(code: "GBP"))).font(.system(size: 30, weight: .bold, design: .rounded))
+                        DailyChangeSummary(change: portfolioDailyChange(snapshots: snapshots, currentValue: total, historicalValue: historyValue))
                         PrivacyText(value: filtered.count == 1 ? "1 holding" : "\(filtered.count) holdings").font(.caption).foregroundStyle(.secondary)
                         if account == "Stocks ISA" && !numbersHidden {
                             let allocations = currentISATaxYearAllocations
@@ -1461,7 +1502,6 @@ private struct HoldingSectionView: View {
                                     PrivacyText(value: interestGainedThisTaxYear.formatted(.currency(code: "GBP"))).font(.title3.weight(.semibold)).foregroundStyle(.green)
                                     Text("Interest gained this tax year").font(.caption2).foregroundStyle(.secondary)
                                 }
-                                Spacer(minLength: 0)
                                 if !numbersHidden {
                                     Button { showingInterestPayments = true } label: {
                                         Image(systemName: "plus.circle.fill").font(.title3)
@@ -2701,6 +2741,7 @@ private struct CashTabView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 5) {
                         PrivacyText(value: total.formatted(.currency(code: "GBP"))).font(.system(size: 30, weight: .bold, design: .rounded))
+                        DailyChangeSummary(change: portfolioDailyChange(snapshots: snapshots, currentValue: total) { $0.cashValue })
                         Text("Net cash value (after debt)").font(.caption).foregroundStyle(.secondary)
                         Text("Estimated savings interest to \(taxYearEnd.formatted(date: .long, time: .omitted))")
                             .font(.caption).foregroundStyle(.secondary).padding(.top, 5)
@@ -3515,6 +3556,7 @@ private struct PropertyTabView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         PrivacyText(value: totalEquity.formatted(.currency(code: "GBP"))).font(.system(size: 30, weight: .bold, design: .rounded))
+                        DailyChangeSummary(change: portfolioDailyChange(snapshots: snapshots, currentValue: totalEquity) { $0.propertyValue })
                         Text("Net property and valuables value").font(.caption).foregroundStyle(.secondary)
                         HStack {
                             PrivacyText(value: "Asset value: \(totalValue.formatted(.currency(code: "GBP")))")
