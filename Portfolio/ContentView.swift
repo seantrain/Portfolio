@@ -1251,10 +1251,14 @@ private struct HoldingSectionView: View {
     @State private var showingAddLifetimeCash = false
     @State private var showingImport = false
     @State private var showingDividendCalendar = false
+    @State private var showingInterestPaymentForm = false
+    @State private var interestPaymentAccount: CashAccount?
+    @State private var interestPaymentHolding: Holding?
     @AppStorage("portfolio.sort.holdings.stocksGIA") private var stocksGIASortRawValue = HoldingSort.name.rawValue
     @AppStorage("portfolio.sort.holdings.stocksISA") private var stocksISASortRawValue = HoldingSort.name.rawValue
     @AppStorage("portfolio.sort.holdings.crypto") private var cryptoSortRawValue = HoldingSort.name.rawValue
     @Query private var allDividends: [DividendPayment]
+    @Query private var allInterestPayments: [CashInterestPayment]
     @Query(sort: \PortfolioTransaction.date, order: .reverse) private var allTransactions: [PortfolioTransaction]
     @Environment(\.portfolioNumbersHidden) private var numbersHidden
 
@@ -1289,6 +1293,23 @@ private struct HoldingSectionView: View {
         return sectionDividends.filter { $0.paymentDate >= cutoff }.reduce(0) { $0 + $1.amount }
     }
     private var allTimeDividendTotal: Double { sectionDividends.reduce(0) { $0 + $1.amount } }
+    private var cashHoldingsForInterest: [Holding] {
+        filtered.filter { $0.assetType == "Cash" }
+    }
+    private var cashAccountsForInterest: [CashAccount] {
+        account == "Stocks ISA" ? cashISAAccounts : []
+    }
+    private var interestTargetNames: Set<String> {
+        Set(cashHoldingsForInterest.map(\.name) + cashAccountsForInterest.map(\.name))
+    }
+    private var interestGainedThisTaxYear: Double {
+        let year = currentISATaxYearStartYear()
+        let start = Calendar.current.date(from: DateComponents(year: year, month: 4, day: 6)) ?? .distantPast
+        let end = Calendar.current.date(from: DateComponents(year: year + 1, month: 4, day: 6)) ?? .distantFuture
+        return allInterestPayments
+            .filter { $0.date >= start && $0.date < end && interestTargetNames.contains($0.accountName ?? "") }
+            .reduce(0) { $0 + $1.amount }
+    }
     private var filtered: [Holding] {
         if account == "Crypto" { return holdings.filter { $0.assetType == "Crypto" } }
         if account == "Stocks ISA" { return holdings.filter { ["Stocks ISA", "Lifetime ISA"].contains($0.accountType ?? "") && $0.assetType != "Crypto" } }
@@ -1419,6 +1440,37 @@ private struct HoldingSectionView: View {
                         if account != "Crypto" {
                             HStack(spacing: 16) {
                                 VStack(alignment: .leading, spacing: 2) {
+                                    PrivacyText(value: interestGainedThisTaxYear.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
+                                    Text("Interest gained this tax year").font(.caption2).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 0)
+                                if !numbersHidden && (!cashHoldingsForInterest.isEmpty || !cashAccountsForInterest.isEmpty) {
+                                    Menu {
+                                        ForEach(cashHoldingsForInterest) { cashHolding in
+                                            Button("Cash · \(cashHolding.name)") {
+                                                interestPaymentHolding = cashHolding
+                                                interestPaymentAccount = nil
+                                                showingInterestPaymentForm = true
+                                            }
+                                        }
+                                        ForEach(cashAccountsForInterest) { cashAccount in
+                                            Button("\(cashAccount.accountType) · \(cashAccount.name)") {
+                                                interestPaymentAccount = cashAccount
+                                                interestPaymentHolding = nil
+                                                showingInterestPaymentForm = true
+                                            }
+                                        }
+                                    } label: {
+                                        Image(systemName: "plus.circle.fill").font(.title3)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .accessibilityLabel("Record ISA or stock cash interest payment")
+                                }
+                            }.padding(.top, 4)
+                        }
+                        if account != "Crypto" {
+                            HStack(spacing: 16) {
+                                VStack(alignment: .leading, spacing: 2) {
                                     PrivacyText(value: recentDividendTotal.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
                                     Text("Dividends · last 12 months").font(.caption2).foregroundStyle(.secondary)
                                 }
@@ -1531,6 +1583,13 @@ private struct HoldingSectionView: View {
             .sheet(isPresented: $showingImport) { Trading212ImportView(accountType: accountType) }
             .sheet(isPresented: $showingDividendCalendar) {
                 DividendCalendarView(holdings: filtered.filter { $0.assetType != "Managed funds" })
+            }
+            .sheet(isPresented: $showingInterestPaymentForm) {
+                if let interestPaymentAccount {
+                    CashInterestPaymentFormView(account: interestPaymentAccount)
+                } else if let interestPaymentHolding {
+                    CashInterestPaymentFormView(holding: interestPaymentHolding)
+                }
             }
         }
     }
@@ -1662,10 +1721,12 @@ private struct HoldingDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showingEdit = false
     @State private var showingDividendForm = false
+    @State private var showingInterestForm = false
     @State private var showingTransactionForm = false
     @State private var showingTransactions = false
     @State private var editingTransaction: PortfolioTransaction?
     @Query private var allDividends: [DividendPayment]
+    @Query private var allInterestPayments: [CashInterestPayment]
     @Query(sort: \PortfolioTransaction.date, order: .reverse) private var allTransactions: [PortfolioTransaction]
     let holding: Holding
     private var transactions: [PortfolioTransaction] {
@@ -1676,6 +1737,10 @@ private struct HoldingDetailView: View {
             .sorted { $0.paymentDate > $1.paymentDate }
     }
     private var totalDividends: Double { dividends.reduce(0) { $0 + $1.amount } }
+    private var interestPayments: [CashInterestPayment] {
+        allInterestPayments.filter { $0.accountName == holding.name }.sorted { $0.date > $1.date }
+    }
+    private var totalInterest: Double { interestPayments.reduce(0) { $0 + $1.amount } }
     private var currentYearISAAllocation: Double {
         let taxYear = currentISATaxYearStartYear()
         let manual = holding.isaAllowanceTaxYear == taxYear ? (holding.isaAllowanceAllocated ?? 0) : 0
@@ -1720,7 +1785,34 @@ private struct HoldingDetailView: View {
                     }
                 }
             }
-            if holding.assetType != "Crypto" {
+            if holding.assetType == "Cash" {
+                Section("Interest payments") {
+                    LabeledContent("Total interest gained") {
+                        PrivacyText(value: totalInterest.formatted(.currency(code: "GBP")))
+                    }
+                    if !numbersHidden {
+                        Button { showingInterestForm = true } label: {
+                            Label("Record interest payment", systemImage: "plus.circle")
+                        }
+                    }
+                    ForEach(interestPayments) { payment in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(payment.date.formatted(date: .abbreviated, time: .omitted))
+                                Spacer()
+                                PrivacyText(value: payment.amount.formatted(.currency(code: "GBP"))).fontWeight(.semibold)
+                            }
+                            if !payment.notes.isEmpty {
+                                Text(payment.notes).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .onDelete { offsets in
+                        for index in offsets { modelContext.delete(interestPayments[index]) }
+                        try? modelContext.save()
+                    }
+                }
+            } else if holding.assetType != "Crypto" {
                 Section("Dividends") {
                     LabeledContent("Total received") { PrivacyText(value: totalDividends.formatted(.currency(code: "GBP"))) }
                     Button { showingDividendForm = true } label: { Label("Record dividend", systemImage: "plus.circle") }
@@ -1746,6 +1838,7 @@ private struct HoldingDetailView: View {
         .navigationTitle(holding.name).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingEdit) { AddHoldingView(holding: holding, cryptoOnly: holding.assetType == "Crypto") }
         .sheet(isPresented: $showingDividendForm) { DividendFormView(holding: holding) }
+        .sheet(isPresented: $showingInterestForm) { CashInterestPaymentFormView(holding: holding) }
         .sheet(isPresented: $showingTransactions) { TransactionHistoryView(holding: holding) }
         .sheet(isPresented: $showingTransactionForm) { TransactionFormView(holding: holding, transaction: nil) }
         .sheet(item: $editingTransaction) { transaction in TransactionFormView(holding: holding, transaction: transaction) }
@@ -2952,15 +3045,17 @@ private struct CashInterestPaymentFormView: View {
     @Environment(\.dismiss) private var dismiss
     let payment: CashInterestPayment?
     let account: CashAccount?
+    let holding: Holding?
     @State private var transferredOut: Bool
     @State private var date: Date
     @State private var amount: String
     @State private var notes: String
     @State private var saveError: String?
 
-    init(payment: CashInterestPayment? = nil, account: CashAccount? = nil) {
+    init(payment: CashInterestPayment? = nil, account: CashAccount? = nil, holding: Holding? = nil) {
         self.payment = payment
         self.account = account
+        self.holding = holding
         _transferredOut = State(initialValue: payment?.transferredOut ?? false)
         _date = State(initialValue: payment?.date ?? .now)
         _amount = State(initialValue: payment.map { String($0.amount) } ?? "")
@@ -2973,9 +3068,9 @@ private struct CashInterestPaymentFormView: View {
                 Section("Interest details") {
                     DatePicker("Payment date", selection: $date, displayedComponents: .date)
                     TextField("Interest received (£)", text: $amount).keyboardType(.decimalPad)
-                    if account != nil {
+                    if account != nil || holding != nil {
                         Toggle("Interest transferred out", isOn: $transferredOut)
-                        Text("If off, the interest is added to this account's cash balance. If on, it is recorded for tax tracking but not added to the balance.")
+                        Text("If off, the interest is added to this cash balance. If on, it is recorded for tax tracking but not added to the balance.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -3005,10 +3100,18 @@ private struct CashInterestPaymentFormView: View {
             payment.notes = cleanNotes
             payment.transferredOut = transferredOut
         } else {
-            modelContext.insert(CashInterestPayment(date: date, amount: value, notes: cleanNotes, accountName: account?.name, transferredOut: transferredOut))
-            if let account, !transferredOut {
-                account.balance += value
-                account.updatedAt = .now
+            modelContext.insert(CashInterestPayment(date: date, amount: value, notes: cleanNotes, accountName: account?.name ?? holding?.name, transferredOut: transferredOut))
+            if !transferredOut {
+                if let account {
+                    account.balance += value
+                    account.updatedAt = .now
+                } else if let holding {
+                    // Cash positions imported from a brokerage are valued as
+                    // holdings; switch to a manual value so recorded interest
+                    // is reflected immediately and is not overwritten by quote refreshes.
+                    holding.manualValue = holding.marketValue + value
+                    holding.updatedAt = .now
+                }
             }
         }
         do {
