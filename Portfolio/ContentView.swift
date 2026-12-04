@@ -277,12 +277,14 @@ final class CashInterestPayment {
     var amount: Double
     var notes: String = ""
     var accountName: String? = nil
+    var sectionKey: String? = nil
     var transferredOut: Bool = false
-    init(date: Date = .now, amount: Double, notes: String = "", accountName: String? = nil, transferredOut: Bool = false) {
+    init(date: Date = .now, amount: Double, notes: String = "", accountName: String? = nil, sectionKey: String? = nil, transferredOut: Bool = false) {
         self.date = date
         self.amount = amount
         self.notes = notes
         self.accountName = accountName
+        self.sectionKey = sectionKey
         self.transferredOut = transferredOut
     }
 }
@@ -1300,23 +1302,28 @@ private struct HoldingSectionView: View {
     private var interestTargetNames: Set<String> {
         Set(cashHoldingsForInterest.map(\.name) + cashAccountsForInterest.map(\.name))
     }
+    private var interestSectionKey: String { account == "Stocks ISA" ? "ISAs" : "Stocks" }
     private var interestGainedThisTaxYear: Double {
         let year = currentISATaxYearStartYear()
         let start = Calendar.current.date(from: DateComponents(year: year, month: 4, day: 6)) ?? .distantPast
         let end = Calendar.current.date(from: DateComponents(year: year + 1, month: 4, day: 6)) ?? .distantFuture
         let recorded = allInterestPayments
-            .filter { $0.date >= start && $0.date < end && interestTargetNames.contains($0.accountName ?? "") }
+            .filter {
+                $0.date >= start && $0.date < end && (
+                    $0.sectionKey == interestSectionKey ||
+                    ($0.sectionKey == nil && interestTargetNames.contains($0.accountName ?? ""))
+                )
+            }
             .reduce(0) { $0 + $1.amount }
-        // Trading 212 cash interest is already present in the imported transaction
-        // history. Read it directly so every import refreshes this summary without
-        // requiring duplicate manual interest-payment records.
-        let trading212Prefix = accountType == "Stocks ISA" ? "Trading212-ISA" : "Trading212"
+        let expectedSources = accountType == "Stocks ISA"
+            ? ["Trading212-ISA CSV", "Trading212-ISA API"]
+            : ["Trading212 CSV", "Trading212 API"]
         let importedCashInterest = allTransactions
             .filter {
-                $0.holdingSymbol == "T212-CASH" &&
-                $0.type == "Interest" &&
+                $0.holdingSymbol.caseInsensitiveCompare("T212-CASH") == .orderedSame &&
+                $0.type.caseInsensitiveCompare("Interest") == .orderedSame &&
                 $0.date >= start && $0.date < end &&
-                ($0.importSource ?? "").hasPrefix(trading212Prefix)
+                expectedSources.contains($0.importSource ?? "")
             }
             .reduce(0) { $0 + abs($1.cashAmount) }
         return recorded + importedCashInterest
@@ -1386,7 +1393,7 @@ private struct HoldingSectionView: View {
                         PrivacyText(value: filtered.count == 1 ? "1 holding" : "\(filtered.count) holdings").font(.caption).foregroundStyle(.secondary)
                         if account == "Stocks ISA" && !numbersHidden {
                             let allocations = currentISATaxYearAllocations
-                            let exceeded = currentISAAllowanceAllocated > 20_000
+                            let exceeded = currentISAAllowanceAllocated > 20_000.01
                             let taxYearEnd = currentISATaxYearStartYear() + 1
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack {
@@ -1438,7 +1445,7 @@ private struct HoldingSectionView: View {
                                     HStack {
                                         Text("Remaining allowance")
                                         Spacer()
-                                        Text((20_000 - currentISAAllowanceAllocated).formatted(.currency(code: "GBP")))
+                                        Text(max(0, 20_000 - currentISAAllowanceAllocated).formatted(.currency(code: "GBP")))
                                             .fontWeight(.semibold).monospacedDigit()
                                     }
                                     .font(.caption).foregroundStyle(.secondary)
@@ -1451,7 +1458,7 @@ private struct HoldingSectionView: View {
                         if account != "Crypto" {
                             HStack(spacing: 16) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    PrivacyText(value: interestGainedThisTaxYear.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
+                                    PrivacyText(value: interestGainedThisTaxYear.formatted(.currency(code: "GBP"))).font(.title3.weight(.semibold)).foregroundStyle(.green)
                                     Text("Interest gained this tax year").font(.caption2).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 0)
@@ -1580,7 +1587,7 @@ private struct HoldingSectionView: View {
             .sheet(isPresented: $showingDividendCalendar) {
                 DividendCalendarView(holdings: filtered.filter { $0.assetType != "Managed funds" })
             }
-            .sheet(isPresented: $showingInterestPayments) { CashInterestPaymentsView() }
+            .sheet(isPresented: $showingInterestPayments) { CashInterestPaymentsView(sectionKey: interestSectionKey, accountNames: interestTargetNames) }
         }
     }
 }
@@ -2600,7 +2607,12 @@ private struct CashTabView: View {
         return account.balance * (rate / 100) * Double(max(0, days)) / 365
     }
     private var recordedInterestThisTaxYear: Double {
-        interestPayments.filter { $0.date >= taxYearStart && $0.date < Calendar.current.date(byAdding: .day, value: 1, to: taxYearEnd)! }.reduce(0) { $0 + $1.amount }
+        let accountNames = Set(accounts.map(\.name))
+        return interestPayments.filter {
+            $0.date >= taxYearStart &&
+            $0.date < Calendar.current.date(byAdding: .day, value: 1, to: taxYearEnd)! &&
+            ($0.sectionKey == "Cash" || ($0.sectionKey == nil && ($0.accountName == nil || accountNames.contains($0.accountName ?? ""))))
+        }.reduce(0) { $0 + $1.amount }
     }
     private func projectedTaxYearInterest(for account: CashAccount) -> Double {
         guard !account.isDebt, account.accountType != "Premium Bonds", !["Cash ISA", "Lifetime ISA"].contains(account.accountType), let rate = account.interestRate, rate > 0, account.balance > 0 else { return 0 }
@@ -2727,7 +2739,7 @@ private struct CashTabView: View {
             }
             .sheet(isPresented: $showingPreviousYears) { PreviousCashYearsView() }
             .sheet(isPresented: $showingAdd) { CashAccountFormView() }
-            .sheet(isPresented: $showingInterestPayments) { CashInterestPaymentsView() }
+            .sheet(isPresented: $showingInterestPayments) { CashInterestPaymentsView(sectionKey: "Cash", accountNames: Set(accounts.map(\.name))) }
         }
     }
 }
@@ -2994,9 +3006,17 @@ private struct CashAccountFolderView: View {
 private struct CashInterestPaymentsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    let sectionKey: String
+    let accountNames: Set<String>
     @State private var showingAdd = false
     @State private var editingPayment: CashInterestPayment?
-    @Query(sort: \CashInterestPayment.date, order: .reverse) private var payments: [CashInterestPayment]
+    @Query(sort: \CashInterestPayment.date, order: .reverse) private var allPayments: [CashInterestPayment]
+    private var payments: [CashInterestPayment] {
+        allPayments.filter {
+            $0.sectionKey == sectionKey ||
+            ($0.sectionKey == nil && (($0.accountName.map { accountNames.contains($0) } ?? false) || (sectionKey == "Cash" && $0.accountName == nil)))
+        }
+    }
     var body: some View {
         NavigationStack {
             List {
@@ -3024,8 +3044,8 @@ private struct CashInterestPaymentsView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) { Button { showingAdd = true } label: { Image(systemName: "plus") } }
             }
-            .sheet(isPresented: $showingAdd) { CashInterestPaymentFormView() }
-            .sheet(item: $editingPayment) { CashInterestPaymentFormView(payment: $0) }
+            .sheet(isPresented: $showingAdd) { CashInterestPaymentFormView(sectionKey: sectionKey) }
+            .sheet(item: $editingPayment) { CashInterestPaymentFormView(payment: $0, sectionKey: sectionKey) }
         }
     }
 }
@@ -3036,16 +3056,18 @@ private struct CashInterestPaymentFormView: View {
     let payment: CashInterestPayment?
     let account: CashAccount?
     let holding: Holding?
+    let sectionKey: String
     @State private var transferredOut: Bool
     @State private var date: Date
     @State private var amount: String
     @State private var notes: String
     @State private var saveError: String?
 
-    init(payment: CashInterestPayment? = nil, account: CashAccount? = nil, holding: Holding? = nil) {
+    init(payment: CashInterestPayment? = nil, account: CashAccount? = nil, holding: Holding? = nil, sectionKey: String? = nil) {
         self.payment = payment
         self.account = account
         self.holding = holding
+        self.sectionKey = payment?.sectionKey ?? sectionKey ?? (holding != nil ? ((holding?.accountType == "Stocks ISA" || holding?.accountType == "Lifetime ISA") ? "ISAs" : "Stocks") : ((account?.accountType == "Cash ISA" || account?.accountType == "Lifetime ISA") ? "ISAs" : "Cash"))
         _transferredOut = State(initialValue: payment?.transferredOut ?? false)
         _date = State(initialValue: payment?.date ?? .now)
         _amount = State(initialValue: payment.map { String($0.amount) } ?? "")
@@ -3088,9 +3110,10 @@ private struct CashInterestPaymentFormView: View {
             payment.date = date
             payment.amount = value
             payment.notes = cleanNotes
+            if payment.sectionKey == nil { payment.sectionKey = sectionKey }
             payment.transferredOut = transferredOut
         } else {
-            modelContext.insert(CashInterestPayment(date: date, amount: value, notes: cleanNotes, accountName: account?.name ?? holding?.name, transferredOut: transferredOut))
+            modelContext.insert(CashInterestPayment(date: date, amount: value, notes: cleanNotes, accountName: account?.name ?? holding?.name, sectionKey: sectionKey, transferredOut: transferredOut))
             if !transferredOut {
                 if let account {
                     account.balance += value

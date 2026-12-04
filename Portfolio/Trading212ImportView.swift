@@ -905,7 +905,8 @@ struct Trading212ImportView: View {
         else if action.contains("fee") || action.contains("charge") { type = "Fee" }
         else if action.contains("conversion") || action.contains("exchange") || action.contains("fx") { type = "Currency conversion" }
         else { type = "Other" }
-        let symbol = normalizedTicker(ticker)
+        let cashInterestRow = type == "Interest" && (ticker.isEmpty || ["CASH", "T212-CASH", "INTEREST", "INTEREST ON CASH", "CASH INTEREST"].contains(ticker.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()))
+        let symbol = cashInterestRow ? "" : normalizedTicker(ticker)
         let isTrade = type == "Buy" || type == "Sell"
         guard isTrade ? (quantity > 0 && price > 0 && !symbol.isEmpty) : (amount > 0 || quantity > 0 || !action.isEmpty) else { return nil }
         let note = [action, currency].filter { !$0.isEmpty }.joined(separator: " · ")
@@ -965,7 +966,8 @@ struct Trading212ImportView: View {
             : string(fill, keys: ["id", "reference", "transactionId"])
         let fallback = "\(ticker)|\(rawType)|\(date.timeIntervalSince1970)|\(quantity)|\(price)|\(amount)"
         let id = rawID.isEmpty ? SHA256.hash(data: Data(fallback.utf8)).map { String(format: "%02x", $0) }.joined() : rawID
-        let symbol = normalizedTicker(ticker)
+        let cashInterestRow = type == "Interest" && (ticker.isEmpty || ["CASH", "T212-CASH", "INTEREST", "INTEREST ON CASH", "CASH INTEREST"].contains(ticker.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()))
+        let symbol = cashInterestRow ? "" : normalizedTicker(ticker)
         let isTrade = type == "Buy" || type == "Sell"
         guard isTrade ? quantity > 0 : (amount > 0 || quantity > 0 || !rawType.isEmpty) else { return nil }
         return ImportedEvent(id: id, symbol: symbol, name: name, type: type, date: date,
