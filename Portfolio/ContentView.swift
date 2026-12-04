@@ -180,12 +180,20 @@ private struct PortfolioHistoryPoint: Identifiable {
     let value: Double
     var id: Date { date }
 }
+private struct PortfolioHistorySeries: Identifiable {
+    let name: String
+    let color: Color
+    let points: [PortfolioHistoryPoint]
+    var id: String { name }
+}
 private struct PortfolioHistoryChart: View {
     @Environment(\.portfolioNumbersHidden) private var numbersHidden
     let title: String
     let points: [PortfolioHistoryPoint]
+    var sectionSeries: [PortfolioHistorySeries]? = nil
     @State private var selectedRange: HistoryRange = .all
     @State private var selectedDate: Date?
+    @State private var showSectionPerformance = false
     private var visiblePoints: [PortfolioHistoryPoint] {
         guard let start = selectedRange.startDate(from: .now) else { return points }
         return points.filter { $0.date >= start }
@@ -194,8 +202,19 @@ private struct PortfolioHistoryChart: View {
         guard let selectedDate else { return nil }
         return visiblePoints.min { abs($0.date.timeIntervalSince(selectedDate)) < abs($1.date.timeIntervalSince(selectedDate)) }
     }
+    private var visibleSectionSeries: [PortfolioHistorySeries] {
+        (sectionSeries ?? []).compactMap { series in
+            let filtered = series.points.filter { point in
+                guard let start = selectedRange.startDate(from: .now) else { return true }
+                return point.date >= start
+            }
+            guard let baseline = filtered.first(where: { $0.value > 0 })?.value, baseline > 0 else { return nil }
+            let indexed = filtered.map { PortfolioHistoryPoint(date: $0.date, value: $0.value / baseline * 100) }
+            return indexed.count > 1 ? PortfolioHistorySeries(name: series.name, color: series.color, points: indexed) : nil
+        }
+    }
     private var yDomain: ClosedRange<Double> {
-        let values = visiblePoints.map(\.value)
+        let values = showSectionPerformance ? visibleSectionSeries.flatMap { $0.points.map(\.value) } : visiblePoints.map(\.value)
         guard let minimum = values.min(), let maximum = values.max() else { return 0...1 }
         let padding = max(max((maximum - minimum) * 0.12, abs(maximum) * 0.001), 1)
         return (minimum - padding)...(maximum + padding)
@@ -203,6 +222,28 @@ private struct PortfolioHistoryChart: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.title3.bold())
+            if let sectionSeries, !sectionSeries.isEmpty {
+                Button {
+                    showSectionPerformance.toggle()
+                    selectedDate = nil
+                } label: {
+                    Label("Compare section performance", systemImage: showSectionPerformance ? "checkmark.square.fill" : "square")
+                        .font(.subheadline)
+                }
+                .buttonStyle(.plain)
+                if showSectionPerformance {
+                    Text("Each section is indexed to 100 at the start of the selected period, so performance can be compared regardless of portfolio size.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        ForEach(sectionSeries) { series in
+                            HStack(spacing: 4) {
+                                Circle().fill(series.color).frame(width: 7, height: 7)
+                                Text(series.name).font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                    }.fixedSize(horizontal: false, vertical: true)
+                }
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
                     ForEach(HistoryRange.allCases) { range in
@@ -218,9 +259,12 @@ private struct PortfolioHistoryChart: View {
                     }
                 }
             }
-            if visiblePoints.count > 1 {
+            if (showSectionPerformance ? visibleSectionSeries.contains(where: { $0.points.count > 1 }) : visiblePoints.count > 1) {
                 VStack(alignment: .leading, spacing: 4) {
-                    if let point = selectedPoint {
+                    if showSectionPerformance {
+                        Text(selectedDate?.formatted(date: .abbreviated, time: .shortened) ?? "Touch and hold, then drag to compare section performance.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else if let point = selectedPoint {
                         HStack(alignment: .firstTextBaseline) {
                             Text(point.date.formatted(date: .abbreviated, time: .shortened))
                                 .font(.caption).foregroundStyle(.secondary)
@@ -234,23 +278,30 @@ private struct PortfolioHistoryChart: View {
                     }
                 }
                 Chart {
-                    ForEach(visiblePoints) { point in
-                        AreaMark(
-                            x: .value("Date", point.date),
-                            yStart: .value("Chart baseline", yDomain.lowerBound),
-                            yEnd: .value("Value", point.value)
-                        )
-                        .foregroundStyle(Color.accentColor.opacity(0.13))
-                        LineMark(x: .value("Date", point.date), y: .value("Value", point.value))
-                            .foregroundStyle(Color.accentColor).lineStyle(StrokeStyle(lineWidth: 2.5))
+                    if showSectionPerformance {
+                        ForEach(visibleSectionSeries) { series in
+                            ForEach(series.points) { point in
+                                LineMark(x: .value("Date", point.date), y: .value("Indexed performance", point.value))
+                                    .foregroundStyle(series.color)
+                                    .lineStyle(StrokeStyle(lineWidth: 2.5))
+                            }
+                        }
+                    } else {
+                        ForEach(visiblePoints) { point in
+                            AreaMark(x: .value("Date", point.date), yStart: .value("Chart baseline", yDomain.lowerBound), yEnd: .value("Value", point.value))
+                                .foregroundStyle(Color.accentColor.opacity(0.13))
+                            LineMark(x: .value("Date", point.date), y: .value("Value", point.value))
+                                .foregroundStyle(Color.accentColor).lineStyle(StrokeStyle(lineWidth: 2.5))
+                        }
                     }
-                    if let point = selectedPoint {
-                        RuleMark(x: .value("Selected date", point.date))
+                    if let selectedDate {
+                        RuleMark(x: .value("Selected date", selectedDate))
                             .foregroundStyle(Color.secondary.opacity(0.65))
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    }
+                    if !showSectionPerformance, let point = selectedPoint {
                         PointMark(x: .value("Selected date", point.date), y: .value("Selected value", point.value))
-                            .foregroundStyle(Color.accentColor)
-                            .symbolSize(65)
+                            .foregroundStyle(Color.accentColor).symbolSize(65)
                     }
                 }
                 .chartXSelection(value: $selectedDate)
@@ -259,6 +310,8 @@ private struct PortfolioHistoryChart: View {
                     AxisMarks(position: .leading) {
                         if numbersHidden {
                             AxisValueLabel { Text("****") }
+                        } else if showSectionPerformance {
+                            AxisValueLabel(format: .number.precision(.fractionLength(0)))
                         } else {
                             AxisValueLabel(format: .currency(code: "GBP").precision(.fractionLength(0)))
                         }
@@ -266,7 +319,7 @@ private struct PortfolioHistoryChart: View {
                 }
                 .frame(height: 190)
             } else {
-                Text(visiblePoints.isEmpty ? "No snapshots in this period." : "History will appear as snapshots are recorded.")
+                Text(showSectionPerformance ? "Section performance will appear once enough snapshots have been recorded." : (visiblePoints.isEmpty ? "No snapshots in this period." : "History will appear as snapshots are recorded."))
                     .font(.subheadline).foregroundStyle(.secondary).frame(height: 190, alignment: .center)
             }
         }
@@ -828,6 +881,11 @@ private struct OverviewTabView: View {
                 Text("LIQUID ASSETS").font(.caption.weight(.bold)).tracking(1.1).foregroundStyle(.secondary)
                 PrivacyText(value: (stocks + isa + cash + crypto).formatted(.currency(code: "GBP")))
                     .font(.system(size: 30, weight: .bold, design: .rounded)).minimumScaleFactor(0.65).lineLimit(1)
+                DailyChangeSummary(change: portfolioDailyChange(snapshots: snapshots, currentValue: stocks + isa + cash + crypto) { point in
+                    guard let stocks = point.stocksValue, let isa = point.stocksISAValue,
+                          let cash = point.cashValue, let crypto = point.cryptoValue else { return nil }
+                    return stocks + isa + cash + crypto
+                })
                 Text("Stocks · GIA, Stocks ISA, cash and crypto").font(.caption).foregroundStyle(.secondary)
             }
             .padding(20).frame(maxWidth: .infinity, alignment: .leading)
@@ -841,7 +899,15 @@ private struct OverviewTabView: View {
             }
             .padding(17).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
         default:
-            PortfolioHistoryChart(title: "Overall portfolio history", points: historyPoints)
+            PortfolioHistoryChart(title: "Overall portfolio history", points: historyPoints,
+                sectionSeries: [
+                    PortfolioHistorySeries(name: "Stocks · GIA", color: .blue, points: snapshots.compactMap { point in point.stocksValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } }),
+                    PortfolioHistorySeries(name: "ISAs", color: .purple, points: snapshots.compactMap { point in point.stocksISAValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } }),
+                    PortfolioHistorySeries(name: "Cash", color: .green, points: snapshots.compactMap { point in point.cashValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } }),
+                    PortfolioHistorySeries(name: "Crypto", color: .orange, points: snapshots.compactMap { point in point.cryptoValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } }),
+                    PortfolioHistorySeries(name: "Property", color: .pink, points: snapshots.compactMap { point in point.propertyValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } }),
+                    PortfolioHistorySeries(name: "Pension", color: .cyan, points: snapshots.compactMap { point in point.pensionValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } })
+                ])
         }
     }
 
