@@ -811,7 +811,7 @@ private struct PortfolioLockView: View {
             Button(action: onUnlock) {
                 Label("Unlock with Face ID or passcode", systemImage: "faceid")
                     .font(.headline).frame(maxWidth: .infinity).padding()
-                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14)).foregroundStyle(.white)
+                    .background(PortfolioDesign.gold, in: RoundedRectangle(cornerRadius: 14)).foregroundStyle(.black)
             }
         }
         .padding(30).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -997,7 +997,7 @@ private struct OverviewTabView: View {
                 sectionSeries: [
                     PortfolioHistorySeries(name: "Stocks · GIA", color: .blue, points: snapshots.compactMap { point in point.stocksValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } }),
                     PortfolioHistorySeries(name: "ISAs", color: .purple, points: snapshots.compactMap { point in point.stocksISAValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } }),
-                    PortfolioHistorySeries(name: "Cash", color: .green, points: snapshots.compactMap { point in point.cashValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } }),
+                    PortfolioHistorySeries(name: "Cash", color: Color(red: 0.35, green: 0.78, blue: 0.65), points: snapshots.compactMap { point in point.cashValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } }),
                     PortfolioHistorySeries(name: "Crypto", color: .orange, points: snapshots.compactMap { point in point.cryptoValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } }),
                     PortfolioHistorySeries(name: "Property", color: .pink, points: snapshots.compactMap { point in point.propertyValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } }),
                     PortfolioHistorySeries(name: "Pension", color: .cyan, points: snapshots.compactMap { point in point.pensionValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } })
@@ -1699,7 +1699,7 @@ private struct HoldingSectionView: View {
                                             Capsule().fill(Color.red).frame(width: geometry.size.width)
                                         } else {
                                             HStack(spacing: 0) {
-                                                Capsule().fill(Color.green)
+                                                Capsule().fill(Color(red: 0.68, green: 0.58, blue: 0.92))
                                                     .frame(width: geometry.size.width * min(max(allocations.isa / 20_000, 0), 1))
                                                 Capsule().fill(Color.blue)
                                                     .frame(width: geometry.size.width * min(max(allocations.lifetime / 20_000, 0), 1))
@@ -1718,7 +1718,7 @@ private struct HoldingSectionView: View {
                                 if allocations.isa > 0 || allocations.lifetime > 0 {
                                     HStack(spacing: 14) {
                                         HStack(spacing: 5) {
-                                            Circle().fill(Color.green).frame(width: 8, height: 8)
+                                            Circle().fill(Color(red: 0.68, green: 0.58, blue: 0.92)).frame(width: 8, height: 8)
                                             Text("ISA").font(.caption)
                                         }
                                         HStack(spacing: 5) {
@@ -1748,7 +1748,7 @@ private struct HoldingSectionView: View {
                         if account != "Crypto" {
                             HStack(spacing: 16) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    PrivacyText(value: interestGainedThisTaxYear.formatted(.currency(code: "GBP"))).font(.title3.weight(.semibold)).foregroundStyle(.green)
+                                    PrivacyText(value: interestGainedThisTaxYear.formatted(.currency(code: "GBP"))).font(.title3.weight(.semibold)).foregroundStyle(Color(red: 0.30, green: 0.72, blue: 0.95))
                                     Text("Interest gained this tax year").font(.caption2).foregroundStyle(.secondary)
                                 }
                                 if !numbersHidden {
@@ -2996,7 +2996,7 @@ private struct CashTabView: View {
                             .font(.caption).foregroundStyle(.secondary).padding(.top, 5)
                         HStack(spacing: 10) {
                             PrivacyText(value: projectedInterest.formatted(.currency(code: "GBP")))
-                                .font(.title3.weight(.semibold)).foregroundStyle(.green)
+                                .font(.title3.weight(.semibold)).foregroundStyle(Color(red: 0.35, green: 0.78, blue: 0.65))
                             if !numbersHidden {
                                 Button { showingInterestPayments = true } label: { Image(systemName: "plus.circle.fill").font(.title3) }
                                     .buttonStyle(.borderless).accessibilityLabel("Record cash interest payment")
@@ -3302,7 +3302,7 @@ private struct CashAccountFolderView: View {
                                 .font(.subheadline.weight(.semibold)).foregroundStyle(account.isDebt ? .red : .primary)
                             if !account.isDebt, let rate = account.interestRate, rate > 0 {
                                 PrivacyText(value: "\(account.accountType == "Premium Bonds" ? "Est. prizes:" : "Est. interest:") \((account.accountType == "Premium Bonds" ? projectedPremiumBondsPrize(account) : projectedReturn(account)).formatted(.currency(code: "GBP")))")
-                                    .font(.caption2).foregroundStyle(.green)
+                                    .font(.caption2).foregroundStyle(Color(red: 0.35, green: 0.78, blue: 0.65))
                             }
                         }
                     }
