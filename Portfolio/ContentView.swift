@@ -870,57 +870,102 @@ private struct OverviewTabView: View {
     private func overviewSection(_ section: String) -> some View {
         switch section {
         case "netWorth":
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Text("TOTAL NET WORTH").font(.caption.weight(.bold)).tracking(1.1).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 15) {
+                HStack {
+                    Label("PRIVATE WEALTH", systemImage: "crown").font(.caption.weight(.bold)).tracking(1.5)
+                        .foregroundStyle(PortfolioDesign.gold)
+                    Spacer()
                     if isNumbersHidden {
-                        Image(systemName: "eye.slash.fill").font(.caption2).foregroundStyle(.secondary)
+                        Image(systemName: "eye.slash.fill").font(.caption).foregroundStyle(.secondary)
                             .accessibilityLabel("Privacy mode enabled")
                     }
+                    Image(systemName: "sparkle").font(.caption).foregroundStyle(PortfolioDesign.gold.opacity(0.8))
                 }
-                Button {
-                    if isNumbersHidden { onUnlockNumbers() } else { isNumbersHidden = true }
-                } label: {
-                    PrivacyText(value: totalValue.formatted(.currency(code: "GBP")))
-                        .font(.system(size: 38, weight: .bold, design: .rounded)).foregroundStyle(PortfolioDesign.gold).minimumScaleFactor(0.65).lineLimit(1)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("TOTAL NET WORTH").font(.caption2.weight(.bold)).tracking(1.4).foregroundStyle(.secondary)
+                    Button {
+                        if isNumbersHidden { onUnlockNumbers() } else { isNumbersHidden = true }
+                    } label: {
+                        PrivacyText(value: totalValue.formatted(.currency(code: "GBP")))
+                            .font(.system(size: 42, weight: .bold, design: .rounded))
+                            .foregroundStyle(PortfolioDesign.gold).minimumScaleFactor(0.58).lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Total net worth. Tap to hide portfolio values.")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Total net worth. Tap to hide portfolio values.")
-                DailyChangeSummary(change: portfolioDailyChange(snapshots: snapshots, currentValue: totalValue) { point in
-                    guard let stocks = point.stocksValue, let isa = point.stocksISAValue, let cash = point.cashValue, let crypto = point.cryptoValue, let property = point.propertyValue else { return nil }
-                    return stocks + isa + cash + crypto + property + (point.pensionValue ?? 0)
-                })
-                Text("Combined value across all seven portfolio areas").font(.caption).foregroundStyle(.secondary)
+                Rectangle().fill(PortfolioDesign.gold.opacity(0.22)).frame(height: 1)
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("24-HOUR PERFORMANCE").font(.caption2.weight(.bold)).tracking(1).foregroundStyle(.secondary)
+                        DailyChangeSummary(change: portfolioDailyChange(snapshots: snapshots, currentValue: totalValue) { point in
+                            guard let stocks = point.stocksValue, let isa = point.stocksISAValue, let cash = point.cashValue, let crypto = point.cryptoValue, let property = point.propertyValue else { return nil }
+                            return stocks + isa + cash + crypto + property + (point.pensionValue ?? 0)
+                        })
+                    }
+                    Spacer()
+                    Image(systemName: "arrow.up.right").font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(PortfolioDesign.gold).padding(10)
+                        .background(PortfolioDesign.gold.opacity(0.10), in: Circle())
+                }
+                Text("Your complete portfolio across investments, savings, property and pension.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             .padding(22).frame(maxWidth: .infinity, alignment: .leading)
             .background {
-                RoundedRectangle(cornerRadius: 24)
-                    .fill(LinearGradient(colors: [PortfolioDesign.elevatedSurface, PortfolioDesign.surface], startPoint: .topLeading, endPoint: .bottomTrailing))
+                RoundedRectangle(cornerRadius: 25)
+                    .fill(LinearGradient(colors: [Color(red: 0.13, green: 0.115, blue: 0.075), PortfolioDesign.elevatedSurface, PortfolioDesign.surface], startPoint: .topLeading, endPoint: .bottomTrailing))
             }
-            .overlay(RoundedRectangle(cornerRadius: 24).stroke(PortfolioDesign.gold.opacity(0.20), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 25).stroke(PortfolioDesign.gold.opacity(0.30), lineWidth: 1))
+            .shadow(color: PortfolioDesign.gold.opacity(0.07), radius: 18, y: 7)
         case "liquidAssets":
-            VStack(alignment: .leading, spacing: 8) {
-                Text("LIQUID ASSETS").font(.caption.weight(.bold)).tracking(1.1).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label("LIQUID ASSETS", systemImage: "waveform.path.ecg").font(.caption.weight(.bold)).tracking(1.2)
+                        .foregroundStyle(PortfolioDesign.accent)
+                    Spacer()
+                    Text("AVAILABLE & INVESTED").font(.system(size: 8, weight: .bold)).tracking(0.8).foregroundStyle(.tertiary)
+                }
                 PrivacyText(value: (stocks + isa + cash + crypto).formatted(.currency(code: "GBP")))
-                    .font(.system(size: 30, weight: .bold, design: .rounded)).minimumScaleFactor(0.65).lineLimit(1)
+                    .font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(.primary)
+                    .minimumScaleFactor(0.65).lineLimit(1)
                 DailyChangeSummary(change: portfolioDailyChange(snapshots: snapshots, currentValue: stocks + isa + cash + crypto) { point in
                     guard let stocks = point.stocksValue, let isa = point.stocksISAValue,
                           let cash = point.cashValue, let crypto = point.cryptoValue else { return nil }
                     return stocks + isa + cash + crypto
                 })
-                Text("Stocks · GIA, Stocks ISA, cash and crypto").font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 0) {
+                    metricCell(title: "MARKET INVESTMENTS", value: stocks + isa + crypto, icon: "chart.line.uptrend.xyaxis")
+                    Rectangle().fill(PortfolioDesign.outline).frame(width: 1, height: 34).padding(.horizontal, 14)
+                    metricCell(title: "CASH & SAVINGS", value: cash, icon: "banknote")
+                }
             }
-            .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+            .padding(19).frame(maxWidth: .infinity, alignment: .leading)
+            .background(PortfolioDesign.elevatedSurface, in: RoundedRectangle(cornerRadius: 22))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(PortfolioDesign.outline, lineWidth: 1))
         case "breakdown":
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Portfolio breakdown").font(.title3.bold())
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Asset allocation").font(.title3.bold())
+                    Spacer()
+                    Text("BY VALUE").font(.caption2.weight(.bold)).tracking(1).foregroundStyle(.tertiary)
+                }
+                GeometryReader { proxy in
+                    HStack(spacing: 2) {
+                        ForEach(sortedBreakdown, id: \.title) { item in
+                            if item.value > 0 && totalValue > 0 {
+                                RoundedRectangle(cornerRadius: 3)
+                                    .fill(breakdownColor(item.title))
+                                    .frame(width: max(3, proxy.size.width * item.value / totalValue))
+                            }
+                        }
+                    }
+                }.frame(height: 9)
                 ForEach(sortedBreakdown, id: \.title) { item in
                     breakdownRow(item.title, value: item.value, total: totalValue, icon: item.icon)
                 }
             }
-            .padding(17).background(PortfolioDesign.surface, in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(PortfolioDesign.outline, lineWidth: 1))
+            .padding(19).background(PortfolioDesign.elevatedSurface, in: RoundedRectangle(cornerRadius: 22))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(PortfolioDesign.outline, lineWidth: 1))
         default:
             PortfolioHistoryChart(title: "Overall portfolio history", points: historyPoints,
                 sectionSeries: [
@@ -934,21 +979,47 @@ private struct OverviewTabView: View {
         }
     }
 
+    private func metricCell(title: String, value: Double, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Label(title, systemImage: icon).font(.system(size: 9, weight: .bold)).tracking(0.5)
+                .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+            PrivacyText(value: value.formatted(.currency(code: "GBP")))
+                .font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.7)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func breakdownColor(_ title: String) -> Color {
+        switch title {
+        case "Stocks · GIA": return Color(red: 0.30, green: 0.72, blue: 0.95)
+        case "ISAs": return PortfolioDesign.accent
+        case "Cash": return Color(red: 0.35, green: 0.78, blue: 0.65)
+        case "Crypto": return Color(red: 0.95, green: 0.62, blue: 0.28)
+        case "Property & valuables": return PortfolioDesign.gold
+        default: return Color(red: 0.68, green: 0.58, blue: 0.92)
+        }
+    }
+
     private func breakdownRow(_ title: String, value: Double, total: Double, icon: String) -> some View {
         VStack(spacing: 7) {
-            HStack {
-                Label(title, systemImage: icon).font(.subheadline)
-                Spacer()
-                PrivacyText(value: value.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold))
-                PrivacyText(value: total > 0 ? String(format: "%.1f%%", value / total * 100) : "0%")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 48, alignment: .trailing)
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(breakdownColor(title)).frame(width: 30, height: 30)
+                    .background(breakdownColor(title).opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.subheadline.weight(.medium))
+                    Text(total > 0 ? String(format: "%.1f%% of portfolio", value / total * 100) : "0% of portfolio")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                PrivacyText(value: value.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold)).monospacedDigit()
             }
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.08))
-                    Capsule().fill(PortfolioDesign.accent).frame(width: proxy.size.width * (total > 0 ? max(0, min(1, value / total)) : 0))
+                    Capsule().fill(Color.white.opacity(0.07))
+                    Capsule().fill(breakdownColor(title)).frame(width: proxy.size.width * (total > 0 ? max(0, min(1, value / total)) : 0))
                 }
-            }.frame(height: 6)
+            }.frame(height: 4).padding(.leading, 40)
         }
     }
 }
