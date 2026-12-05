@@ -11,11 +11,18 @@ import UniformTypeIdentifiers
 private struct PortfolioNumbersHiddenKey: EnvironmentKey {
     static let defaultValue = false
 }
+private struct PortfolioSectionAccentKey: EnvironmentKey {
+    static let defaultValue = Color(red: 0.94, green: 0.76, blue: 0.40)
+}
 
 private extension EnvironmentValues {
     var portfolioNumbersHidden: Bool {
         get { self[PortfolioNumbersHiddenKey.self] }
         set { self[PortfolioNumbersHiddenKey.self] = newValue }
+    }
+    var portfolioSectionAccent: Color {
+        get { self[PortfolioSectionAccentKey.self] }
+        set { self[PortfolioSectionAccentKey.self] = newValue }
     }
 }
 
@@ -29,7 +36,6 @@ private struct PrivacyText: View {
 }
 
 private enum PortfolioDesign {
-    static let accent = Color(red: 0.12, green: 0.94, blue: 0.48)
     static let background = Color.black
     static let surface = Color(red: 0.055, green: 0.065, blue: 0.06)
     static let elevatedSurface = Color(red: 0.085, green: 0.10, blue: 0.09)
@@ -102,6 +108,16 @@ private enum PortfolioTab: String, CaseIterable, Identifiable {
     case pension = "Pension"
     var id: String { rawValue }
     static let defaultOrder = ["Overview", "Stocks", "ISAs", "Cash", "Crypto", "Property"]
+    var accentColor: Color {
+        switch self {
+        case .overview, .property: return Color(red: 0.94, green: 0.76, blue: 0.40)
+        case .stocks: return Color(red: 0.30, green: 0.72, blue: 0.95)
+        case .stocksISA: return Color(red: 0.68, green: 0.58, blue: 0.92)
+        case .cash: return Color(red: 0.35, green: 0.78, blue: 0.65)
+        case .crypto: return Color(red: 0.95, green: 0.62, blue: 0.28)
+        case .pension: return Color.cyan
+        }
+    }
     var symbol: String {
         switch self {
         case .overview: return "chart.pie.fill"
@@ -173,13 +189,20 @@ private struct DailyChangeSummary: View {
 
     var body: some View {
         if let change {
-            let sign = change.amount >= 0 ? "+" : "−"
-            let amount = abs(change.amount).formatted(.currency(code: "GBP"))
-            Text("\(sign)\(amount) (\(String(format: "%+.2f%%", change.percentage))) · 24h")
-                .font(.subheadline.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(numbersHidden ? Color.secondary : (change.amount > 0 ? Color.green : (change.amount < 0 ? Color.red : Color.secondary)))
-                .accessibilityLabel("24 hour change")
+            if numbersHidden {
+                Text("•••••••• · 24h")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("24 hour change hidden")
+            } else {
+                let sign = change.amount >= 0 ? "+" : "−"
+                let amount = abs(change.amount).formatted(.currency(code: "GBP"))
+                Text("\(sign)\(amount) (\(String(format: "%+.2f%%", change.percentage))) · 24h")
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(change.amount > 0 ? Color.green : (change.amount < 0 ? Color.red : Color.secondary))
+                    .accessibilityLabel("24 hour change")
+            }
         }
     }
 }
@@ -197,6 +220,7 @@ private struct PortfolioHistorySeries: Identifiable {
 }
 private struct PortfolioHistoryChart: View {
     @Environment(\.portfolioNumbersHidden) private var numbersHidden
+    @Environment(\.portfolioSectionAccent) private var sectionAccent
     let title: String
     let points: [PortfolioHistoryPoint]
     var sectionSeries: [PortfolioHistorySeries]? = nil
@@ -265,7 +289,7 @@ private struct PortfolioHistoryChart: View {
                             Text(range.rawValue).font(.caption.weight(.semibold))
                                 .padding(.horizontal, 11).padding(.vertical, 7)
                                 .foregroundStyle(selectedRange == range ? Color.white : Color.primary)
-                                .background(selectedRange == range ? PortfolioDesign.accent : Color.white.opacity(0.08), in: Capsule())
+                                .background(selectedRange == range ? sectionAccent : Color.white.opacity(0.08), in: Capsule())
                         }.buttonStyle(.plain)
                     }
                 }
@@ -300,9 +324,9 @@ private struct PortfolioHistoryChart: View {
                     } else {
                         ForEach(visiblePoints) { point in
                             AreaMark(x: .value("Date", point.date), yStart: .value("Chart baseline", yDomain.lowerBound), yEnd: .value("Value", point.value))
-                                .foregroundStyle(PortfolioDesign.accent.opacity(0.13))
+                                .foregroundStyle(sectionAccent.opacity(0.13))
                             LineMark(x: .value("Date", point.date), y: .value("Value", point.value))
-                                .foregroundStyle(PortfolioDesign.accent).lineStyle(StrokeStyle(lineWidth: 2.5))
+                                .foregroundStyle(sectionAccent).lineStyle(StrokeStyle(lineWidth: 2.5))
                         }
                     }
                     if let selectedDate {
@@ -312,7 +336,7 @@ private struct PortfolioHistoryChart: View {
                     }
                     if !showSectionPerformance, let point = selectedPoint {
                         PointMark(x: .value("Selected date", point.date), y: .value("Selected value", point.value))
-                            .foregroundStyle(PortfolioDesign.accent).symbolSize(65)
+                            .foregroundStyle(sectionAccent).symbolSize(65)
                     }
                 }
                 .chartXSelection(value: $selectedDate)
@@ -534,7 +558,8 @@ struct ContentView: View {
             PortfolioDesign.background.ignoresSafeArea()
             VStack(spacing: 0) {
                 tabContent(for: selectedTab)
-                    .tint(PortfolioDesign.accent)
+                    .environment(\.portfolioSectionAccent, selectedTab.accentColor)
+                    .tint(selectedTab.accentColor)
                     .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
                 bottomNavigationBar
             }
@@ -746,7 +771,7 @@ struct ContentView: View {
                                 .font(.system(size: 9, weight: selectedTab == tab ? .semibold : .medium))
                                 .lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth: .infinity)
                         }
-                        .foregroundStyle(selectedTab == tab ? PortfolioDesign.accent : Color.secondary)
+                        .foregroundStyle(selectedTab == tab ? selectedTab.accentColor : Color.secondary)
                         .frame(maxWidth: .infinity).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityLabel(tab.rawValue)
@@ -795,6 +820,7 @@ private struct PortfolioLockView: View {
 }
 
 private struct OverviewTabView: View {
+    @Environment(\.portfolioSectionAccent) private var sectionAccent
     let holdings: [Holding]
     let cashAccounts: [CashAccount]
     let properties: [PropertyAsset]
@@ -921,7 +947,7 @@ private struct OverviewTabView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Label("LIQUID ASSETS", systemImage: "waveform.path.ecg").font(.caption.weight(.bold)).tracking(1.2)
-                        .foregroundStyle(PortfolioDesign.accent)
+                        .foregroundStyle(sectionAccent)
                     Spacer()
                     Text("AVAILABLE & INVESTED").font(.system(size: 8, weight: .bold)).tracking(0.8).foregroundStyle(.tertiary)
                 }
@@ -992,7 +1018,7 @@ private struct OverviewTabView: View {
     private func breakdownColor(_ title: String) -> Color {
         switch title {
         case "Stocks · GIA": return Color(red: 0.30, green: 0.72, blue: 0.95)
-        case "ISAs": return PortfolioDesign.accent
+        case "ISAs": return Color(red: 0.68, green: 0.58, blue: 0.92)
         case "Cash": return Color(red: 0.35, green: 0.78, blue: 0.65)
         case "Crypto": return Color(red: 0.95, green: 0.62, blue: 0.28)
         case "Property & valuables": return PortfolioDesign.gold
@@ -1204,6 +1230,63 @@ private struct PortfolioBackup: Codable {
     }
 }
 
+private struct SnapshotManagementView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Query(sort: \PortfolioSnapshot.capturedAt, order: .reverse) private var snapshots: [PortfolioSnapshot]
+    @State private var snapshotToDelete: PortfolioSnapshot?
+
+    private var confirmationPresented: Binding<Bool> {
+        Binding(get: { snapshotToDelete != nil }, set: { if !$0 { snapshotToDelete = nil } })
+    }
+
+    var body: some View {
+        List {
+            if snapshots.isEmpty {
+                ContentUnavailableView("No snapshots", systemImage: "clock",
+                    description: Text("Portfolio snapshots will appear here as they are recorded."))
+            } else {
+                ForEach(snapshots) { snapshot in
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(snapshot.capturedAt.formatted(date: .complete, time: .shortened))
+                            .font(.subheadline.weight(.semibold))
+                        HStack {
+                            Text(snapshot.totalValue.formatted(.currency(code: "GBP")))
+                                .font(.headline.monospacedDigit())
+                            Spacer()
+                            Text("Portfolio value").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 3)
+                    .swipeActions {
+                        Button(role: .destructive) { snapshotToDelete = snapshot } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
+                    .contextMenu {
+                        Button(role: .destructive) { snapshotToDelete = snapshot } label: {
+                            Label("Delete snapshot", systemImage: "trash")
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Manage snapshots")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Delete this snapshot?", isPresented: confirmationPresented, titleVisibility: .visible) {
+            Button("Delete snapshot", role: .destructive) {
+                if let snapshotToDelete {
+                    modelContext.delete(snapshotToDelete)
+                    try? modelContext.save()
+                }
+                snapshotToDelete = nil
+            }
+            Button("Cancel", role: .cancel) { snapshotToDelete = nil }
+        } message: {
+            Text("This permanently deletes the selected snapshot. Other snapshots and portfolio data will not be affected.")
+        }
+    }
+}
+
 private struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -1348,6 +1431,12 @@ private struct SettingsView: View {
                 }
                 Section("Portfolio history") {
                     LabeledContent("Saved snapshots", value: snapshots.count.formatted())
+                    NavigationLink {
+                        SnapshotManagementView()
+                    } label: {
+                        Label("Manage snapshots", systemImage: "list.bullet")
+                    }
+                    .disabled(snapshots.isEmpty)
                     Button("Delete snapshot history", role: .destructive) { showingDeleteConfirmation = true }
                         .disabled(snapshots.isEmpty)
                 }
