@@ -320,7 +320,7 @@ private struct PortfolioHistoryChart: View {
                         if numbersHidden {
                             AxisValueLabel { Text("****") }
                         } else if showSectionPerformance {
-                            AxisValueLabel(format: .number.precision(.fractionLength(0)))
+                            AxisValueLabel(format: Decimal.FormatStyle.number.precision(.fractionLength(0)))
                         } else {
                             AxisValueLabel(format: .currency(code: "GBP").precision(.fractionLength(0)))
                         }
