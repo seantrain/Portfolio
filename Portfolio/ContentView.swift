@@ -225,6 +225,16 @@ private struct PortfolioHistoryChart: View {
     private var yDomain: ClosedRange<Double> {
         let values = showSectionPerformance ? visibleSectionSeries.flatMap { $0.points.map(\.value) } : visiblePoints.map(\.value)
         guard let minimum = values.min(), let maximum = values.max() else { return 0...1 }
+        if showSectionPerformance {
+            let dataMinimum = min(minimum, 100)
+            let dataMaximum = max(maximum, 100)
+            let spread = dataMaximum - dataMinimum
+            let padding = max(spread * 0.12, 0.5)
+            let rawMinimum = dataMinimum - padding
+            let rawMaximum = dataMaximum + padding
+            let step = spread < 10 ? 1.0 : (spread < 25 ? 2.5 : (spread < 50 ? 5.0 : 10.0))
+            return (floor(rawMinimum / step) * step)...(ceil(rawMaximum / step) * step)
+        }
         let padding = max(max((maximum - minimum) * 0.12, abs(maximum) * 0.001), 1)
         return (minimum - padding)...(maximum + padding)
     }
@@ -243,14 +253,6 @@ private struct PortfolioHistoryChart: View {
                 if showSectionPerformance {
                     Text("Each section is indexed to 100 at the start of the selected period, so performance can be compared regardless of portfolio size.")
                         .font(.caption).foregroundStyle(.secondary)
-                    HStack(spacing: 12) {
-                        ForEach(sectionSeries) { series in
-                            HStack(spacing: 4) {
-                                Circle().fill(series.color).frame(width: 7, height: 7)
-                                Text(series.name).font(.caption2).foregroundStyle(.secondary)
-                            }
-                        }
-                    }.fixedSize(horizontal: false, vertical: true)
                 }
             }
             ScrollView(.horizontal, showsIndicators: false) {
@@ -291,7 +293,7 @@ private struct PortfolioHistoryChart: View {
                         ForEach(visibleSectionSeries) { series in
                             ForEach(series.points) { point in
                                 LineMark(x: .value("Date", point.date), y: .value("Indexed performance", point.value))
-                                    .foregroundStyle(series.color)
+                                    .foregroundStyle(by: .value("Section", series.name))
                                     .lineStyle(StrokeStyle(lineWidth: 2.5))
                             }
                         }
@@ -315,6 +317,11 @@ private struct PortfolioHistoryChart: View {
                 }
                 .chartXSelection(value: $selectedDate)
                 .chartYScale(domain: yDomain)
+                .chartForegroundStyleScale(
+                    domain: visibleSectionSeries.map(\.name),
+                    range: visibleSectionSeries.map(\.color)
+                )
+                .chartLegend(position: .bottom, alignment: .leading, spacing: 10)
                 .chartYAxis {
                     AxisMarks(position: .leading) {
                         if numbersHidden {
