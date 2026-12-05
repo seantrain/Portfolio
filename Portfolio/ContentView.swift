@@ -28,6 +28,15 @@ private struct PrivacyText: View {
     }
 }
 
+private enum PortfolioDesign {
+    static let accent = Color(red: 0.12, green: 0.94, blue: 0.48)
+    static let background = Color.black
+    static let surface = Color(red: 0.055, green: 0.065, blue: 0.06)
+    static let elevatedSurface = Color(red: 0.085, green: 0.10, blue: 0.09)
+    static let outline = Color.white.opacity(0.075)
+    static let gold = Color(red: 0.94, green: 0.76, blue: 0.40)
+}
+
 private enum PortfolioNotificationScheduler {
     static let updateID = "portfolio-update-reminder"
     static func requestPermission() async -> Bool {
@@ -254,7 +263,7 @@ private struct PortfolioHistoryChart: View {
                             Text(range.rawValue).font(.caption.weight(.semibold))
                                 .padding(.horizontal, 11).padding(.vertical, 7)
                                 .foregroundStyle(selectedRange == range ? Color.white : Color.primary)
-                                .background(selectedRange == range ? Color.accentColor : Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                .background(selectedRange == range ? PortfolioDesign.accent : Color.white.opacity(0.08), in: Capsule())
                         }.buttonStyle(.plain)
                     }
                 }
@@ -289,9 +298,9 @@ private struct PortfolioHistoryChart: View {
                     } else {
                         ForEach(visiblePoints) { point in
                             AreaMark(x: .value("Date", point.date), yStart: .value("Chart baseline", yDomain.lowerBound), yEnd: .value("Value", point.value))
-                                .foregroundStyle(Color.accentColor.opacity(0.13))
+                                .foregroundStyle(PortfolioDesign.accent.opacity(0.13))
                             LineMark(x: .value("Date", point.date), y: .value("Value", point.value))
-                                .foregroundStyle(Color.accentColor).lineStyle(StrokeStyle(lineWidth: 2.5))
+                                .foregroundStyle(PortfolioDesign.accent).lineStyle(StrokeStyle(lineWidth: 2.5))
                         }
                     }
                     if let selectedDate {
@@ -301,7 +310,7 @@ private struct PortfolioHistoryChart: View {
                     }
                     if !showSectionPerformance, let point = selectedPoint {
                         PointMark(x: .value("Selected date", point.date), y: .value("Selected value", point.value))
-                            .foregroundStyle(Color.accentColor).symbolSize(65)
+                            .foregroundStyle(PortfolioDesign.accent).symbolSize(65)
                     }
                 }
                 .chartXSelection(value: $selectedDate)
@@ -324,7 +333,8 @@ private struct PortfolioHistoryChart: View {
             }
         }
         .padding(17)
-        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
+        .background(PortfolioDesign.surface, in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(PortfolioDesign.outline, lineWidth: 1))
     }
 }
 
@@ -484,7 +494,7 @@ struct ContentView: View {
     @State private var isUnlockingNumbers = false
     @AppStorage("portfolioAlwaysStartInPrivacyMode") private var alwaysStartInPrivacyMode = false
     @AppStorage("portfolioAppLockEnabled") private var appLockEnabled = false
-    @AppStorage("portfolioAppearance") private var appearance = "system"
+    @AppStorage("portfolioAppearance") private var appearance = "dark"
     @AppStorage("portfolioTabOrder") private var tabOrderStorage = PortfolioTab.defaultOrder.joined(separator: "|")
     @AppStorage("portfolioSnapshotSchemaVersion") private var snapshotSchemaVersion = 1
     private var orderedTabs: [PortfolioTab] {
@@ -514,9 +524,10 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
+            PortfolioDesign.background.ignoresSafeArea()
             VStack(spacing: 0) {
                 tabContent(for: selectedTab)
-                    .tint(.accentColor)
+                    .tint(PortfolioDesign.accent)
                     .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
                 bottomNavigationBar
             }
@@ -716,7 +727,7 @@ struct ContentView: View {
 
     private var bottomNavigationBar: some View {
         VStack(spacing: 0) {
-            Rectangle().fill(Color(uiColor: .separator).opacity(0.35)).frame(height: 0.5)
+            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5)
             HStack(spacing: 0) {
                 ForEach(orderedTabs) { tab in
                     Button { selectTab(tab) } label: {
@@ -728,7 +739,7 @@ struct ContentView: View {
                                 .font(.system(size: 9, weight: selectedTab == tab ? .semibold : .medium))
                                 .lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth: .infinity)
                         }
-                        .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.secondary)
+                        .foregroundStyle(selectedTab == tab ? PortfolioDesign.accent : Color.secondary)
                         .frame(maxWidth: .infinity).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityLabel(tab.rawValue)
@@ -738,7 +749,7 @@ struct ContentView: View {
             .padding(.horizontal, 4).padding(.top, 8).padding(.bottom, 4)
         }
         .background {
-            Rectangle().fill(.regularMaterial).ignoresSafeArea(edges: .bottom)
+            Rectangle().fill(Color.black.opacity(0.96)).ignoresSafeArea(edges: .bottom)
         }
     }
 
@@ -824,7 +835,7 @@ private struct OverviewTabView: View {
                 }
                 .padding(18)
             }
-            .background(Color(uiColor: .systemBackground))
+            .background(PortfolioDesign.background)
             .navigationTitle("Overview")
             .toolbar {
                 if !isNumbersHidden {
@@ -864,7 +875,7 @@ private struct OverviewTabView: View {
                     if isNumbersHidden { onUnlockNumbers() } else { isNumbersHidden = true }
                 } label: {
                     PrivacyText(value: totalValue.formatted(.currency(code: "GBP")))
-                        .font(.system(size: 38, weight: .bold, design: .rounded)).minimumScaleFactor(0.65).lineLimit(1)
+                        .font(.system(size: 38, weight: .bold, design: .rounded)).foregroundStyle(PortfolioDesign.gold).minimumScaleFactor(0.65).lineLimit(1)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Total net worth. Tap to hide portfolio values.")
@@ -874,8 +885,12 @@ private struct OverviewTabView: View {
                 })
                 Text("Combined value across all seven portfolio areas").font(.caption).foregroundStyle(.secondary)
             }
-            .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+            .padding(22).frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: 24)
+                    .fill(LinearGradient(colors: [PortfolioDesign.elevatedSurface, PortfolioDesign.surface], startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
+            .overlay(RoundedRectangle(cornerRadius: 24).stroke(PortfolioDesign.gold.opacity(0.20), lineWidth: 1))
         case "liquidAssets":
             VStack(alignment: .leading, spacing: 8) {
                 Text("LIQUID ASSETS").font(.caption.weight(.bold)).tracking(1.1).foregroundStyle(.secondary)
@@ -897,7 +912,8 @@ private struct OverviewTabView: View {
                     breakdownRow(item.title, value: item.value, total: totalValue, icon: item.icon)
                 }
             }
-            .padding(17).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
+            .padding(17).background(PortfolioDesign.surface, in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(PortfolioDesign.outline, lineWidth: 1))
         default:
             PortfolioHistoryChart(title: "Overall portfolio history", points: historyPoints,
                 sectionSeries: [
@@ -922,8 +938,8 @@ private struct OverviewTabView: View {
             }
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color(uiColor: .tertiarySystemFill))
-                    Capsule().fill(Color.accentColor).frame(width: proxy.size.width * (total > 0 ? max(0, min(1, value / total)) : 0))
+                    Capsule().fill(Color.white.opacity(0.08))
+                    Capsule().fill(PortfolioDesign.accent).frame(width: proxy.size.width * (total > 0 ? max(0, min(1, value / total)) : 0))
                 }
             }.frame(height: 6)
         }
@@ -1115,7 +1131,7 @@ private struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Query private var snapshots: [PortfolioSnapshot]
     @Query private var cashAccounts: [CashAccount]
-    @AppStorage("portfolioAppearance") private var appearance = "system"
+    @AppStorage("portfolioAppearance") private var appearance = "dark"
     @AppStorage("portfolioTabOrder") private var tabOrderStorage = PortfolioTab.defaultOrder.joined(separator: "|")
     @AppStorage("portfolioAppLockEnabled") private var appLockEnabled = false
     @AppStorage("portfolioAlwaysStartInPrivacyMode") private var alwaysStartInPrivacyMode = false
@@ -1511,7 +1527,7 @@ private struct HoldingSectionView: View {
                                 }
                                 GeometryReader { geometry in
                                     ZStack(alignment: .leading) {
-                                        Capsule().fill(Color(uiColor: .tertiarySystemFill))
+                                        Capsule().fill(Color.white.opacity(0.08))
                                         if exceeded {
                                             Capsule().fill(Color.red).frame(width: geometry.size.width)
                                         } else {
