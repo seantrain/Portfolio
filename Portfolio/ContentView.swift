@@ -113,7 +113,7 @@ private enum PortfolioTab: String, CaseIterable, Identifiable {
         case .overview, .property: return Color(red: 0.94, green: 0.76, blue: 0.40)
         case .stocks: return Color(red: 0.30, green: 0.72, blue: 0.95)
         case .stocksISA: return Color(red: 0.68, green: 0.58, blue: 0.92)
-        case .cash: return Color(red: 0.35, green: 0.78, blue: 0.65)
+        case .cash: return Color(red: 0.12, green: 0.94, blue: 0.48)
         case .crypto: return Color(red: 0.95, green: 0.62, blue: 0.28)
         case .pension: return Color.cyan
         }
@@ -1019,7 +1019,7 @@ private struct OverviewTabView: View {
         switch title {
         case "Stocks · GIA": return Color(red: 0.30, green: 0.72, blue: 0.95)
         case "ISAs": return Color(red: 0.68, green: 0.58, blue: 0.92)
-        case "Cash": return Color(red: 0.35, green: 0.78, blue: 0.65)
+        case "Cash": return Color(red: 0.12, green: 0.94, blue: 0.48)
         case "Crypto": return Color(red: 0.95, green: 0.62, blue: 0.28)
         case "Property & valuables": return PortfolioDesign.gold
         default: return Color(red: 0.68, green: 0.58, blue: 0.92)
