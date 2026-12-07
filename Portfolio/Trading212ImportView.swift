@@ -683,38 +683,61 @@ struct Trading212ImportView: View {
         let holdings = (try? modelContext.fetch(FetchDescriptor<Holding>())) ?? []
         let transactions = (try? modelContext.fetch(FetchDescriptor<PortfolioTransaction>())) ?? []
         let accountHoldings = holdings.filter { $0.accountType == "Stocks ISA" }
+        let taxYearTransactions = transactions
+            .filter { $0.date >= start && $0.date < end && $0.importSource == importSource }
+            .sorted { $0.date < $1.date }
 
-        // Dividends and interest are investment income, not new ISA
-        // subscriptions. They are imported into the transaction history under
-        // the selected ISA's import source, so subtract them from the cash
-        // balance before treating the remaining cash as contributed capital.
-        let investmentIncome = transactions
-            .filter {
-                $0.date >= start && $0.date < end &&
-                ($0.type == "Dividend" || $0.type == "Interest") &&
-                $0.importSource == importSource
+        // Interest earned inside the ISA is not a new subscription. Treat it as
+        // a separate cash pot and apply it to subsequent buy orders first. This
+        // means a purchase can be partly allowance-funded and partly interest-funded.
+        var availableInterest = 0.0
+        var allocatedBySymbol: [String: Double] = [:]
+        var totalDeposits = 0.0
+        var totalWithdrawals = 0.0
+        var totalInterest = 0.0
+        var totalBuyOrders = 0.0
+
+        for transaction in taxYearTransactions {
+            switch transaction.type {
+            case "Deposit":
+                totalDeposits += abs(transaction.cashAmount)
+            case "Withdrawal":
+                totalWithdrawals += abs(transaction.cashAmount)
+            case "Interest":
+                let interest = abs(transaction.cashAmount)
+                totalInterest += interest
+                availableInterest += interest
+            case "Buy":
+                let orderValue = max(0, transaction.grossValue + transaction.fee)
+                guard orderValue > 0 else { continue }
+                totalBuyOrders += orderValue
+                let interestUsed = min(availableInterest, orderValue)
+                availableInterest -= interestUsed
+                let subscriptionFundedValue = max(0, orderValue - interestUsed)
+                let symbol = transaction.holdingSymbol.uppercased()
+                allocatedBySymbol[symbol, default: 0] += subscriptionFundedValue
+            default:
+                // Sales, dividends, fees and other cash movements do not create
+                // new subscriptions or count as buy orders for this calculation.
+                continue
             }
-            .reduce(0.0) { $0 + max(0, $1.cashAmount) }
+        }
+
+        // The uninvested Trading 212 cash allocation is the net subscription
+        // cash remaining after withdrawals, interest and filled buy orders.
+        let allocatedCash = max(0, totalDeposits - totalWithdrawals - totalInterest - totalBuyOrders)
 
         for holding in accountHoldings where holding.externalSource == apiSource || holding.externalSource == transactionImportSource {
             let allocation: Double
             if holding.externalID == "CASH" && holding.symbol == "T212-CASH" {
-                // Count only net cash funded by ISA subscriptions. Income already
-                // received in this tax year must not consume the allowance.
-                allocation = max(0, holding.marketValue - investmentIncome)
+                allocation = allocatedCash
             } else {
-                allocation = transactions
-                    .filter {
-                        $0.holdingSymbol.caseInsensitiveCompare(holding.symbol) == .orderedSame &&
-                        $0.date >= start && $0.date < end &&
-                        $0.type == "Buy" &&
-                        ($0.importSource == nil || $0.importSource == importSource)
-                    }
-                    .reduce(0.0) { $0 + $1.grossValue + $1.fee }
+                allocation = allocatedBySymbol[holding.symbol.uppercased()] ?? 0
             }
             holding.isaAllowanceAllocated = allocation
             holding.isaAllowanceTaxYear = taxYear
         }
+        try? modelContext.save()
     }
 
     @MainActor
