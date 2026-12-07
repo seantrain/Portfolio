@@ -1951,6 +1951,8 @@ private struct HoldingDetailView: View {
     @State private var showingEdit = false
     @State private var showingDividendForm = false
     @State private var showingInterestForm = false
+    @State private var showingInterestHistory = false
+    @State private var showingDividendHistory = false
     @State private var showingTransactionForm = false
     @State private var showingTransactions = false
     @State private var editingTransaction: PortfolioTransaction?
@@ -2025,54 +2027,73 @@ private struct HoldingDetailView: View {
                 }
             }
             if holding.assetType == "Cash" {
-                Section("Interest payments") {
-                    LabeledContent("Total interest gained") {
-                        PrivacyText(value: totalInterest.formatted(.currency(code: "GBP")))
-                    }
-                    if !numbersHidden {
-                        Button { showingInterestForm = true } label: {
-                            Label("Record interest payment", systemImage: "plus.circle")
+                Section {
+                    DisclosureGroup(isExpanded: $showingInterestHistory) {
+                        LabeledContent("Total interest gained") {
+                            PrivacyText(value: totalInterest.formatted(.currency(code: "GBP")))
                         }
-                    }
-                    ForEach(importedInterestTransactions) { transaction in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(transaction.date.formatted(date: .abbreviated, time: .omitted))
-                                Text("Trading 212 cash interest").font(.caption).foregroundStyle(.secondary)
+                        if !numbersHidden {
+                            Button { showingInterestForm = true } label: {
+                                Label("Record interest payment", systemImage: "plus.circle")
                             }
-                            Spacer()
-                            PrivacyText(value: abs(transaction.cashAmount).formatted(.currency(code: "GBP"))).fontWeight(.semibold)
                         }
-                    }
-                    ForEach(interestPayments) { payment in
-                        VStack(alignment: .leading, spacing: 3) {
+                        ForEach(importedInterestTransactions) { transaction in
                             HStack {
-                                Text(payment.date.formatted(date: .abbreviated, time: .omitted))
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(transaction.date.formatted(date: .abbreviated, time: .omitted))
+                                    Text("Trading 212 cash interest").font(.caption).foregroundStyle(.secondary)
+                                }
                                 Spacer()
-                                PrivacyText(value: payment.amount.formatted(.currency(code: "GBP"))).fontWeight(.semibold)
-                            }
-                            if !payment.notes.isEmpty {
-                                Text(payment.notes).font(.caption).foregroundStyle(.secondary)
+                                PrivacyText(value: abs(transaction.cashAmount).formatted(.currency(code: "GBP"))).fontWeight(.semibold)
                             }
                         }
-                    }
-                    .onDelete { offsets in
-                        for index in offsets { modelContext.delete(interestPayments[index]) }
-                        try? modelContext.save()
+                        ForEach(interestPayments) { payment in
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack {
+                                    Text(payment.date.formatted(date: .abbreviated, time: .omitted))
+                                    Spacer()
+                                    PrivacyText(value: payment.amount.formatted(.currency(code: "GBP"))).fontWeight(.semibold)
+                                }
+                                if !payment.notes.isEmpty {
+                                    Text(payment.notes).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .onDelete { offsets in
+                            for index in offsets { modelContext.delete(interestPayments[index]) }
+                            try? modelContext.save()
+                        }
+                    } label: {
+                        HStack {
+                            Label("Interest payments", systemImage: "sterlingsign.circle")
+                            Spacer()
+                            Text("\(importedInterestTransactions.count + interestPayments.count)")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
             } else if holding.assetType != "Crypto" {
-                Section("Dividends") {
-                    LabeledContent("Total received") { PrivacyText(value: totalDividends.formatted(.currency(code: "GBP"))) }
-                    Button { showingDividendForm = true } label: { Label("Record dividend", systemImage: "plus.circle") }
-                    ForEach(dividends) { dividend in
+                Section {
+                    DisclosureGroup(isExpanded: $showingDividendHistory) {
+                        LabeledContent("Total received") { PrivacyText(value: totalDividends.formatted(.currency(code: "GBP"))) }
+                        if !numbersHidden {
+                            Button { showingDividendForm = true } label: { Label("Record dividend", systemImage: "plus.circle") }
+                        }
+                        ForEach(dividends) { dividend in
+                            HStack {
+                                Text(dividend.paymentDate.formatted(date: .abbreviated, time: .omitted))
+                                Spacer()
+                                PrivacyText(value: dividend.amount.formatted(.currency(code: "GBP"))).fontWeight(.semibold)
+                            }
+                        }
+                        .onDelete { offsets in for index in offsets { modelContext.delete(dividends[index]) } }
+                    } label: {
                         HStack {
-                            Text(dividend.paymentDate.formatted(date: .abbreviated, time: .omitted))
+                            Label("Dividends", systemImage: "banknote")
                             Spacer()
-                            PrivacyText(value: dividend.amount.formatted(.currency(code: "GBP"))).fontWeight(.semibold)
+                            Text("\(dividends.count)").font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    .onDelete { offsets in for index in offsets { modelContext.delete(dividends[index]) } }
                 }
             }
             Section {
@@ -3441,6 +3462,7 @@ private struct CashAccountDetailView: View {
     @State private var showingEdit = false
     @State private var showingPrizeForm = false
     @State private var showingInterestForm = false
+    @State private var showingInterestHistory = false
     @Query private var allPrizeRecords: [PremiumBondPrize]
     @Query(sort: \CashInterestPayment.date, order: .reverse) private var allInterestPayments: [CashInterestPayment]
     let account: CashAccount
@@ -3478,27 +3500,35 @@ private struct CashAccountDetailView: View {
                 }
             }
             if !account.isDebt && account.accountType != "Premium Bonds" {
-                Section("Interest payments") {
-                    if !numbersHidden {
-                        Button { showingInterestForm = true } label: { Label("Record interest payment", systemImage: "plus.circle") }
-                    }
-                    if interestRecords.isEmpty {
-                        Text("Record interest paid into this savings account. Payments are included in the cash interest total for the tax year containing their payment date.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    ForEach(interestRecords) { payment in
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack {
-                                Text(payment.date.formatted(date: .abbreviated, time: .omitted))
-                                Spacer()
-                                PrivacyText(value: payment.amount.formatted(.currency(code: "GBP"))).fontWeight(.semibold)
-                            }
-                            if !payment.notes.isEmpty { Text(payment.notes).font(.caption).foregroundStyle(.secondary) }
+                Section {
+                    DisclosureGroup(isExpanded: $showingInterestHistory) {
+                        if !numbersHidden {
+                            Button { showingInterestForm = true } label: { Label("Record interest payment", systemImage: "plus.circle") }
                         }
-                    }
-                    .onDelete { offsets in
-                        for index in offsets { modelContext.delete(interestRecords[index]) }
-                        try? modelContext.save()
+                        if interestRecords.isEmpty {
+                            Text("Record interest paid into this savings account. Payments are included in the cash interest total for the tax year containing their payment date.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        ForEach(interestRecords) { payment in
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack {
+                                    Text(payment.date.formatted(date: .abbreviated, time: .omitted))
+                                    Spacer()
+                                    PrivacyText(value: payment.amount.formatted(.currency(code: "GBP"))).fontWeight(.semibold)
+                                }
+                                if !payment.notes.isEmpty { Text(payment.notes).font(.caption).foregroundStyle(.secondary) }
+                            }
+                        }
+                        .onDelete { offsets in
+                            for index in offsets { modelContext.delete(interestRecords[index]) }
+                            try? modelContext.save()
+                        }
+                    } label: {
+                        HStack {
+                            Label("Interest payments", systemImage: "sterlingsign.circle")
+                            Spacer()
+                            Text("\(interestRecords.count)").font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
