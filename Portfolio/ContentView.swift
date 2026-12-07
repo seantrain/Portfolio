@@ -223,10 +223,8 @@ private struct PortfolioHistoryChart: View {
     @Environment(\.portfolioSectionAccent) private var sectionAccent
     let title: String
     let points: [PortfolioHistoryPoint]
-    var sectionSeries: [PortfolioHistorySeries]? = nil
     @State private var selectedRange: HistoryRange = .all
     @State private var selectedDate: Date?
-    @State private var showSectionPerformance = false
     private var visiblePoints: [PortfolioHistoryPoint] {
         guard let start = selectedRange.startDate(from: .now) else { return points }
         return points.filter { $0.date >= start }
@@ -235,50 +233,15 @@ private struct PortfolioHistoryChart: View {
         guard let selectedDate else { return nil }
         return visiblePoints.min { abs($0.date.timeIntervalSince(selectedDate)) < abs($1.date.timeIntervalSince(selectedDate)) }
     }
-    private var visibleSectionSeries: [PortfolioHistorySeries] {
-        (sectionSeries ?? []).compactMap { series in
-            let filtered = series.points.filter { point in
-                guard let start = selectedRange.startDate(from: .now) else { return true }
-                return point.date >= start
-            }
-            guard let baseline = filtered.first(where: { $0.value > 0 })?.value, baseline > 0 else { return nil }
-            let indexed = filtered.map { PortfolioHistoryPoint(date: $0.date, value: $0.value / baseline * 100) }
-            return indexed.count > 1 ? PortfolioHistorySeries(name: series.name, color: series.color, points: indexed) : nil
-        }
-    }
     private var yDomain: ClosedRange<Double> {
-        let values = showSectionPerformance ? visibleSectionSeries.flatMap { $0.points.map(\.value) } : visiblePoints.map(\.value)
+        let values = visiblePoints.map(\.value)
         guard let minimum = values.min(), let maximum = values.max() else { return 0...1 }
-        if showSectionPerformance {
-            let dataMinimum = min(minimum, 100)
-            let dataMaximum = max(maximum, 100)
-            let spread = dataMaximum - dataMinimum
-            let padding = max(spread * 0.12, 0.5)
-            let rawMinimum = dataMinimum - padding
-            let rawMaximum = dataMaximum + padding
-            let step = spread < 10 ? 1.0 : (spread < 25 ? 2.5 : (spread < 50 ? 5.0 : 10.0))
-            return (floor(rawMinimum / step) * step)...(ceil(rawMaximum / step) * step)
-        }
         let padding = max(max((maximum - minimum) * 0.12, abs(maximum) * 0.001), 1)
         return (minimum - padding)...(maximum + padding)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.title3.bold())
-            if let sectionSeries, !sectionSeries.isEmpty {
-                Button {
-                    showSectionPerformance.toggle()
-                    selectedDate = nil
-                } label: {
-                    Label("Compare section performance", systemImage: showSectionPerformance ? "checkmark.square.fill" : "square")
-                        .font(.subheadline)
-                }
-                .buttonStyle(.plain)
-                if showSectionPerformance {
-                    Text("Each section is indexed to 100 at the start of the selected period, so performance can be compared regardless of portfolio size.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
                     ForEach(HistoryRange.allCases) { range in
@@ -294,64 +257,40 @@ private struct PortfolioHistoryChart: View {
                     }
                 }
             }
-            if (showSectionPerformance ? visibleSectionSeries.contains(where: { $0.points.count > 1 }) : visiblePoints.count > 1) {
+            if visiblePoints.count > 1 {
                 VStack(alignment: .leading, spacing: 4) {
-                    if showSectionPerformance {
-                        Text(selectedDate?.formatted(date: .abbreviated, time: .shortened) ?? "Touch and hold, then drag to compare section performance.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else if let point = selectedPoint {
+                    if let point = selectedPoint {
                         HStack(alignment: .firstTextBaseline) {
-                            Text(point.date.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption).foregroundStyle(.secondary)
+                            Text(point.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
                             Spacer()
-                            PrivacyText(value: point.value.formatted(.currency(code: "GBP")))
-                                .font(.headline.weight(.semibold)).monospacedDigit()
+                            PrivacyText(value: point.value.formatted(.currency(code: "GBP"))).font(.headline.weight(.semibold)).monospacedDigit()
                         }
                     } else {
-                        Text("Touch and hold, then drag along the graph to inspect values.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text("Touch and hold, then drag along the graph to inspect values.").font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Chart {
-                    if showSectionPerformance {
-                        ForEach(visibleSectionSeries) { series in
-                            ForEach(series.points) { point in
-                                LineMark(x: .value("Date", point.date), y: .value("Indexed performance", point.value))
-                                    .foregroundStyle(by: .value("Section", series.name))
-                                    .lineStyle(StrokeStyle(lineWidth: 2.5))
-                            }
-                        }
-                    } else {
-                        ForEach(visiblePoints) { point in
-                            AreaMark(x: .value("Date", point.date), yStart: .value("Chart baseline", yDomain.lowerBound), yEnd: .value("Value", point.value))
-                                .foregroundStyle(sectionAccent.opacity(0.13))
-                            LineMark(x: .value("Date", point.date), y: .value("Value", point.value))
-                                .foregroundStyle(sectionAccent).lineStyle(StrokeStyle(lineWidth: 2.5))
-                        }
+                    ForEach(visiblePoints) { point in
+                        AreaMark(x: .value("Date", point.date), yStart: .value("Chart baseline", yDomain.lowerBound), yEnd: .value("Value", point.value))
+                            .foregroundStyle(sectionAccent.opacity(0.13))
+                        LineMark(x: .value("Date", point.date), y: .value("Value", point.value))
+                            .foregroundStyle(sectionAccent).lineStyle(StrokeStyle(lineWidth: 2.5))
                     }
                     if let selectedDate {
-                        RuleMark(x: .value("Selected date", selectedDate))
-                            .foregroundStyle(Color.secondary.opacity(0.65))
+                        RuleMark(x: .value("Selected date", selectedDate)).foregroundStyle(Color.secondary.opacity(0.65))
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
                     }
-                    if !showSectionPerformance, let point = selectedPoint {
+                    if let point = selectedPoint {
                         PointMark(x: .value("Selected date", point.date), y: .value("Selected value", point.value))
                             .foregroundStyle(sectionAccent).symbolSize(65)
                     }
                 }
                 .chartXSelection(value: $selectedDate)
                 .chartYScale(domain: yDomain)
-                .chartForegroundStyleScale(
-                    domain: visibleSectionSeries.map(\.name),
-                    range: visibleSectionSeries.map(\.color)
-                )
-                .chartLegend(position: .bottom, alignment: .leading, spacing: 10)
                 .chartYAxis {
                     AxisMarks(position: .leading) {
                         if numbersHidden {
                             AxisValueLabel { Text("****") }
-                        } else if showSectionPerformance {
-                            AxisValueLabel(format: Decimal.FormatStyle.number.precision(.fractionLength(0)))
                         } else {
                             AxisValueLabel(format: .currency(code: "GBP").precision(.fractionLength(0)))
                         }
@@ -359,7 +298,7 @@ private struct PortfolioHistoryChart: View {
                 }
                 .frame(height: 190)
             } else {
-                Text(showSectionPerformance ? "Section performance will appear once enough snapshots have been recorded." : (visiblePoints.isEmpty ? "No snapshots in this period." : "History will appear as snapshots are recorded."))
+                Text(visiblePoints.isEmpty ? "No snapshots in this period." : "History will appear as snapshots are recorded.")
                     .font(.subheadline).foregroundStyle(.secondary).frame(height: 190, alignment: .center)
             }
         }
@@ -993,15 +932,7 @@ private struct OverviewTabView: View {
             .padding(19).background(PortfolioDesign.elevatedSurface, in: RoundedRectangle(cornerRadius: 22))
             .overlay(RoundedRectangle(cornerRadius: 22).stroke(PortfolioDesign.outline, lineWidth: 1))
         default:
-            PortfolioHistoryChart(title: "Overall portfolio history", points: historyPoints,
-                sectionSeries: [
-                    PortfolioHistorySeries(name: "Stocks · GIA", color: .blue, points: snapshots.compactMap { point in point.stocksValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } }),
-                    PortfolioHistorySeries(name: "ISAs", color: .purple, points: snapshots.compactMap { point in point.stocksISAValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } }),
-                    PortfolioHistorySeries(name: "Cash", color: Color(red: 0.35, green: 0.78, blue: 0.65), points: snapshots.compactMap { point in point.cashValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } }),
-                    PortfolioHistorySeries(name: "Crypto", color: .orange, points: snapshots.compactMap { point in point.cryptoValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } }),
-                    PortfolioHistorySeries(name: "Property", color: .pink, points: snapshots.compactMap { point in point.propertyValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } }),
-                    PortfolioHistorySeries(name: "Pension", color: .cyan, points: snapshots.compactMap { point in point.pensionValue.map { PortfolioHistoryPoint(date: point.capturedAt, value: $0) } })
-                ])
+            PortfolioHistoryChart(title: "Overall portfolio history", points: historyPoints)
         }
     }
 
@@ -1027,7 +958,18 @@ private struct OverviewTabView: View {
     }
 
     private func breakdownRow(_ title: String, value: Double, total: Double, icon: String) -> some View {
-        VStack(spacing: 7) {
+        let change = portfolioDailyChange(snapshots: snapshots, currentValue: value) { point in
+            switch title {
+            case "Stocks · GIA": return point.stocksValue
+            case "ISAs": return point.stocksISAValue
+            case "Cash": return point.cashValue
+            case "Crypto": return point.cryptoValue
+            case "Property & valuables": return point.propertyValue
+            case "Pension": return point.pensionValue
+            default: return nil
+            }
+        }
+        return VStack(spacing: 7) {
             HStack(spacing: 10) {
                 Image(systemName: icon).font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(breakdownColor(title)).frame(width: 30, height: 30)
@@ -1036,6 +978,7 @@ private struct OverviewTabView: View {
                     Text(title).font(.subheadline.weight(.medium))
                     Text(total > 0 ? String(format: "%.1f%% of portfolio", value / total * 100) : "0% of portfolio")
                         .font(.caption2).foregroundStyle(.secondary)
+                    if !isNumbersHidden { DailyChangeSummary(change: change).font(.caption2) }
                 }
                 Spacer(minLength: 8)
                 PrivacyText(value: value.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold)).monospacedDigit()
@@ -1748,12 +1691,12 @@ private struct HoldingSectionView: View {
                         if account != "Crypto" {
                             HStack(spacing: 16) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    PrivacyText(value: interestGainedThisTaxYear.formatted(.currency(code: "GBP"))).font(.title3.weight(.semibold)).foregroundStyle(Color(red: 0.30, green: 0.72, blue: 0.95))
+                                    PrivacyText(value: interestGainedThisTaxYear.formatted(.currency(code: "GBP"))).font(.title3.weight(.semibold)).foregroundStyle(Color(red: 0.12, green: 0.94, blue: 0.48))
                                     Text("Interest gained this tax year").font(.caption2).foregroundStyle(.secondary)
                                 }
                                 if !numbersHidden {
                                     Button { showingInterestPayments = true } label: {
-                                        Image(systemName: "plus.circle.fill").font(.title3)
+                                        Image(systemName: "plus.circle.fill").font(.title3).foregroundStyle(Color(red: 0.12, green: 0.94, blue: 0.48))
                                     }
                                     .buttonStyle(.borderless)
                                     .accessibilityLabel("Record cash interest payment")
@@ -2996,9 +2939,9 @@ private struct CashTabView: View {
                             .font(.caption).foregroundStyle(.secondary).padding(.top, 5)
                         HStack(spacing: 10) {
                             PrivacyText(value: projectedInterest.formatted(.currency(code: "GBP")))
-                                .font(.title3.weight(.semibold)).foregroundStyle(Color(red: 0.35, green: 0.78, blue: 0.65))
+                                .font(.title3.weight(.semibold)).foregroundStyle(Color(red: 0.12, green: 0.94, blue: 0.48))
                             if !numbersHidden {
-                                Button { showingInterestPayments = true } label: { Image(systemName: "plus.circle.fill").font(.title3) }
+                                Button { showingInterestPayments = true } label: { Image(systemName: "plus.circle.fill").font(.title3).foregroundStyle(Color(red: 0.12, green: 0.94, blue: 0.48)) }
                                     .buttonStyle(.borderless).accessibilityLabel("Record cash interest payment")
                             }
                         }
