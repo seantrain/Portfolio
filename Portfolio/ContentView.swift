@@ -992,10 +992,18 @@ private struct OverviewTabView: View {
                     Text(title).font(.subheadline.weight(.medium))
                     Text(total > 0 ? String(format: "%.1f%% of portfolio", value / total * 100) : "0% of portfolio")
                         .font(.caption2).foregroundStyle(.secondary)
-                    if !isNumbersHidden { DailyChangeSummary(change: change).font(.caption2) }
                 }
                 Spacer(minLength: 8)
-                PrivacyText(value: value.formatted(.currency(code: "GBP"))).font(.subheadline.weight(.semibold)).monospacedDigit()
+                VStack(alignment: .trailing, spacing: 2) {
+                    PrivacyText(value: value.formatted(.currency(code: "GBP")))
+                        .font(.subheadline.weight(.semibold)).monospacedDigit()
+                    if !isNumbersHidden {
+                        DailyChangeSummary(change: change)
+                            .font(.caption2)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                }
             }
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
