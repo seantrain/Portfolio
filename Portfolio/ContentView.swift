@@ -1,7 +1,6 @@
 import SwiftUI
 import SwiftData
 import Charts
-import WidgetKit
 import LocalAuthentication
 import UserNotifications
 import UniformTypeIdentifiers
@@ -191,14 +190,14 @@ private struct DailyChangeSummary: View {
         if let change {
             if numbersHidden {
                 Text("•••••••• · 24h")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)
                     .accessibilityLabel("24 hour change hidden")
             } else {
                 let sign = change.amount >= 0 ? "+" : "−"
                 let amount = abs(change.amount).formatted(.currency(code: "GBP"))
                 Text("\(sign)\(amount) (\(String(format: "%+.2f%%", change.percentage))) · 24h")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.caption2.weight(.medium))
                     .monospacedDigit()
                     .foregroundStyle(change.amount > 0 ? Color.green : (change.amount < 0 ? Color.red : Color.secondary))
                     .accessibilityLabel("24 hour change")
@@ -509,13 +508,9 @@ struct ContentView: View {
         }
         .onAppear {
             if alwaysStartInPrivacyMode { isNumbersHidden = true }
-            PortfolioWidgetDataStore.setAppLockEnabled(appLockEnabled)
-            publishWidgetData(total: totalValue, history: snapshots, now: .now)
             if appLockEnabled && isLocked { authenticate() }
         }
         .onChange(of: appLockEnabled) { _, enabled in
-            PortfolioWidgetDataStore.setAppLockEnabled(enabled)
-            WidgetCenter.shared.reloadAllTimelines()
             isLocked = enabled
             if enabled { authenticate() }
             else { isAuthenticating = false }
@@ -535,9 +530,6 @@ struct ContentView: View {
             @unknown default:
                 break
             }
-        }
-        .onChange(of: totalValue) { _, updatedTotal in
-            publishWidgetData(total: updatedTotal, history: snapshots, now: .now)
         }
         .task {
             resetSnapshotHistoryIfNeeded()
@@ -666,10 +658,7 @@ struct ContentView: View {
         let pension = pensionBalances.reduce(0) { $0 + $1.totalValue }
         let total = stocks + isa + cash + crypto + property + pension
         let now = Date.now
-        guard total > 0 else {
-            publishWidgetData(total: total, history: snapshots, now: now)
-            return
-        }
+        guard total > 0 else { return }
         var descriptor = FetchDescriptor<PortfolioSnapshot>(sortBy: [SortDescriptor(\PortfolioSnapshot.capturedAt, order: .reverse)])
         descriptor.fetchLimit = 1
         if let latest = try? modelContext.fetch(descriptor).first,
@@ -690,24 +679,7 @@ struct ContentView: View {
                 cryptoValue: crypto, propertyValue: property, pensionValue: pension))
         }
         try? modelContext.save()
-        let history = (try? modelContext.fetch(FetchDescriptor<PortfolioSnapshot>(
-            sortBy: [SortDescriptor(\PortfolioSnapshot.capturedAt)]
-        ))) ?? []
-        publishWidgetData(total: total, history: history, now: now)
-    }
-
-    /// Publish current values even when a price refresh or snapshot cannot complete.
-    @MainActor
-    private func publishWidgetData(total: Double, history: [PortfolioSnapshot], now: Date) {
-        let baselineDate = now.addingTimeInterval(-23 * 60 * 60)
-        let baseline = history.last { $0.capturedAt <= baselineDate }
-        let dailyChange = baseline.map { total - $0.totalValue }
-        let dailyPercent = baseline.flatMap {
-            $0.totalValue > 0 ? ((total - $0.totalValue) / $0.totalValue) * 100 : nil
-        }
-        PortfolioWidgetDataStore.save(totalValue: total, dailyChange: dailyChange,
-                                       dailyChangePercent: dailyPercent, updatedAt: now)
-        WidgetCenter.shared.reloadAllTimelines()
+        try? modelContext.save()
     }
 
     private var bottomNavigationBar: some View {
