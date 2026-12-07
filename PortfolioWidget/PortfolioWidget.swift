@@ -59,14 +59,16 @@ private struct PortfolioOverviewWidgetView: View {
             if entry.isAppLockEnabled {
                 Text("Open app to view").font(.caption2).foregroundStyle(.secondary)
             } else if let change = entry.dailyChange, let percent = entry.dailyChangePercent {
-                HStack(spacing: 3) {
-                    Image(systemName: change >= 0 ? "arrow.up.right" : "arrow.down.right")
-                    Text("\(percent, format: .number.precision(.fractionLength(1)))%")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(change, format: .currency(code: "GBP").sign(strategy: .always()).precision(.fractionLength(0)))
+                    Text("\(percent, format: .number.precision(.fractionLength(1)))% today")
                 }
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(change >= 0 ? .green : .red)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
             } else {
-                Text("Daily change pending").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                Text("Daily change available after 24 hours").font(.caption2).foregroundStyle(.secondary).lineLimit(2)
             }
             if let updated = entry.lastUpdated {
                 Text("Updated \(updated, style: .time)").font(.caption2).foregroundStyle(.secondary)

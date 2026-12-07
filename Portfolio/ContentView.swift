@@ -510,7 +510,7 @@ struct ContentView: View {
         .onAppear {
             if alwaysStartInPrivacyMode { isNumbersHidden = true }
             PortfolioWidgetDataStore.setAppLockEnabled(appLockEnabled)
-            WidgetCenter.shared.reloadAllTimelines()
+            publishWidgetData(total: totalValue, history: snapshots, now: .now)
             if appLockEnabled && isLocked { authenticate() }
         }
         .onChange(of: appLockEnabled) { _, enabled in
@@ -535,6 +535,9 @@ struct ContentView: View {
             @unknown default:
                 break
             }
+        }
+        .onChange(of: totalValue) { _, updatedTotal in
+            publishWidgetData(total: updatedTotal, history: snapshots, now: .now)
         }
         .task {
             resetSnapshotHistoryIfNeeded()
@@ -662,8 +665,11 @@ struct ContentView: View {
         let property = properties.reduce(0) { $0 + $1.equity }
         let pension = pensionBalances.reduce(0) { $0 + $1.totalValue }
         let total = stocks + isa + cash + crypto + property + pension
-        guard total > 0 else { return }
         let now = Date.now
+        guard total > 0 else {
+            publishWidgetData(total: total, history: snapshots, now: now)
+            return
+        }
         var descriptor = FetchDescriptor<PortfolioSnapshot>(sortBy: [SortDescriptor(\PortfolioSnapshot.capturedAt, order: .reverse)])
         descriptor.fetchLimit = 1
         if let latest = try? modelContext.fetch(descriptor).first,
@@ -687,10 +693,18 @@ struct ContentView: View {
         let history = (try? modelContext.fetch(FetchDescriptor<PortfolioSnapshot>(
             sortBy: [SortDescriptor(\PortfolioSnapshot.capturedAt)]
         ))) ?? []
+        publishWidgetData(total: total, history: history, now: now)
+    }
+
+    /// Publish current values even when a price refresh or snapshot cannot complete.
+    @MainActor
+    private func publishWidgetData(total: Double, history: [PortfolioSnapshot], now: Date) {
         let baselineDate = now.addingTimeInterval(-23 * 60 * 60)
         let baseline = history.last { $0.capturedAt <= baselineDate }
         let dailyChange = baseline.map { total - $0.totalValue }
-        let dailyPercent = baseline.flatMap { $0.totalValue > 0 ? ((total - $0.totalValue) / $0.totalValue) * 100 : nil }
+        let dailyPercent = baseline.flatMap {
+            $0.totalValue > 0 ? ((total - $0.totalValue) / $0.totalValue) * 100 : nil
+        }
         PortfolioWidgetDataStore.save(totalValue: total, dailyChange: dailyChange,
                                        dailyChangePercent: dailyPercent, updatedAt: now)
         WidgetCenter.shared.reloadAllTimelines()
