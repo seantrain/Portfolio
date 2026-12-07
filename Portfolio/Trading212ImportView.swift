@@ -533,10 +533,16 @@ struct Trading212ImportView: View {
             let result = try importEvents(events, source: apiSource + " API", replacingSymbols: replacementSymbols)
             let importedCashInterest = trading212CashInterestTotal(importSource: apiSource + " API")
             let dividendCount = syncAPIDividends(payload.dividends)
-            let cashDetails = payload.summary["cash"] as? [String: Any] ?? [:]
-            let cash = numeric(cashDetails, keys: ["availableToTrade"]) +
-                numeric(cashDetails, keys: ["inPies"]) +
-                numeric(cashDetails, keys: ["reservedForOrders"])
+            guard let cashDetails = payload.summary["cash"] as? [String: Any],
+                  let availableToTrade = optionalNumeric(cashDetails, keys: ["availableToTrade"]),
+                  let cashInPies = optionalNumeric(cashDetails, keys: ["inPies"]),
+                  let reservedForOrders = optionalNumeric(cashDetails, keys: ["reservedForOrders"]) else {
+                throw Trading212ImportError.invalidResponse
+            }
+            // Trading 212 reports cash in three mutually exclusive buckets.
+            // Include all three so cash inside Pies and pending-order reserves
+            // are not omitted from the account's total cash holding.
+            let cash = availableToTrade + cashInPies + reservedForOrders
             upsertCashHolding(cash, source: apiSource)
             if automaticallyAllocateISA {
                 automaticallyAllocateISAAllowance(importSource: apiSource + " API")
@@ -851,19 +857,40 @@ struct Trading212ImportView: View {
     @MainActor
     private func upsertCashHolding(_ cash: Double, source: String) {
         let all = (try? modelContext.fetch(FetchDescriptor<Holding>())) ?? []
-        if let holding = all.first(where: { $0.externalSource == source && $0.externalID == "CASH" }) {
+        let expectedAccountType = accountType == "Stocks ISA" ? "Stocks ISA" : nil
+        let csvSource = transactionImportSource
+        let matchingCashHoldings = all.filter { holding in
+            guard holding.externalID == "CASH",
+                  holding.symbol == "T212-CASH",
+                  holding.externalSource == source || holding.externalSource == csvSource else { return false }
+            return (holding.accountType ?? "Stocks GIA") == accountType
+        }
+
+        // Prefer the API-owned record, but adopt the existing CSV cash holding
+        // when switching import methods. This prevents stale cash being left
+        // alongside a newly-created API holding (particularly in the ISA).
+        let holding = matchingCashHoldings.first(where: { $0.externalSource == source })
+            ?? matchingCashHoldings.first
+        if let holding {
+            holding.name = "Trading 212 cash"
+            holding.assetType = "Cash"
             holding.units = cash
             holding.averageBuyPrice = 1
             holding.currentPrice = 1
             holding.updatedAt = .now
-            holding.accountType = accountType == "Stocks ISA" ? "Stocks ISA" : nil
+            holding.externalSource = source
+            holding.accountType = expectedAccountType
             if holding.platformName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
                 holding.platformName = "Trading 212"
+            }
+            // Remove duplicate imported cash rows for this same account only.
+            for duplicate in matchingCashHoldings where duplicate.persistentModelID != holding.persistentModelID {
+                modelContext.delete(duplicate)
             }
         } else {
             modelContext.insert(Holding(name: "Trading 212 cash", symbol: "T212-CASH", assetType: "Cash",
                                         units: cash, averageBuyPrice: 1, currentPrice: 1,
-                                        externalSource: source, externalID: "CASH", accountType: accountType == "Stocks ISA" ? "Stocks ISA" : nil,
+                                        externalSource: source, externalID: "CASH", accountType: expectedAccountType,
                                         platformName: "Trading 212"))
         }
         try? modelContext.save()
@@ -1016,6 +1043,14 @@ struct Trading212ImportView: View {
             if let value = row[key], !(value is NSNull), let number = value as? NSNumber { return number.stringValue }
         }
         return ""
+    }
+
+    private func optionalNumeric(_ row: [String: Any], keys: [String]) -> Double? {
+        for key in keys {
+            if let value = row[key] as? NSNumber { return value.doubleValue }
+            if let value = row[key] as? String, let number = Double(value) { return number }
+        }
+        return nil
     }
 
     private func numeric(_ row: [String: Any], keys: [String]) -> Double {
