@@ -111,7 +111,7 @@ private enum PortfolioTab: String, CaseIterable, Identifiable {
         switch self {
         case .overview, .property: return Color(red: 0.94, green: 0.76, blue: 0.40)
         case .stocks: return Color(red: 0.30, green: 0.72, blue: 0.95)
-        case .stocksISA: return Color(red: 0.68, green: 0.58, blue: 0.92)
+        case .stocksISA: return Color(red: 0.12, green: 0.94, blue: 0.48)
         case .cash: return Color(red: 0.12, green: 0.94, blue: 0.48)
         case .crypto: return Color(red: 0.95, green: 0.62, blue: 0.28)
         case .pension: return Color.cyan
@@ -501,6 +501,18 @@ struct ContentView: View {
                     .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
                 bottomNavigationBar
             }
+            .overlay(alignment: .topLeading) {
+                if hiddenTabs.contains(selectedTab) && selectedTab != .pension {
+                    Button {
+                        selectTab(overflowReturnTab ?? .overview)
+                    } label: {
+                        Label("Back", systemImage: "chevron.left")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.leading, 16)
+                    .padding(.top, 8)
+                }
+            }
             .environment(\.portfolioNumbersHidden, isNumbersHidden)
             if appLockEnabled && isLocked {
                 PortfolioLockView(onUnlock: authenticate).transition(.opacity).zIndex(10)
@@ -595,7 +607,7 @@ struct ContentView: View {
             HoldingSectionView(title: tab.rawValue, account: "Stocks ISA", holdings: holdings,
                                snapshots: snapshots, allowImport: true, accountType: "Stocks ISA",
                                isRefreshing: isRefreshing, refreshAction: { await refreshPrices(force: true) },
-                               onShowPension: { selectedTab = .pension }, cashISAAccounts: activeCashAccounts.filter { ["Cash ISA", "Lifetime ISA"].contains($0.accountType) })
+                               onShowPension: { selectTab(.pension) }, cashISAAccounts: activeCashAccounts.filter { ["Cash ISA", "Lifetime ISA"].contains($0.accountType) })
         case .cash:
             CashTabView(accounts: activeCashAccounts, snapshots: snapshots, onShowPension: { selectedTab = .pension })
         case .crypto:
@@ -935,7 +947,7 @@ private struct OverviewTabView: View {
     private func breakdownColor(_ title: String) -> Color {
         switch title {
         case "Stocks · GIA": return Color(red: 0.30, green: 0.72, blue: 0.95)
-        case "ISAs": return Color(red: 0.68, green: 0.58, blue: 0.92)
+        case "ISAs": return Color(red: 0.12, green: 0.94, blue: 0.48)
         case "Cash": return Color(red: 0.12, green: 0.94, blue: 0.48)
         case "Crypto": return Color(red: 0.95, green: 0.62, blue: 0.28)
         case "Property & valuables": return PortfolioDesign.gold
@@ -1636,7 +1648,7 @@ private struct HoldingSectionView: View {
                                             Capsule().fill(Color.red).frame(width: geometry.size.width)
                                         } else {
                                             HStack(spacing: 0) {
-                                                Capsule().fill(Color(red: 0.68, green: 0.58, blue: 0.92))
+                                                Capsule().fill(Color(red: 0.12, green: 0.94, blue: 0.48))
                                                     .frame(width: geometry.size.width * min(max(allocations.isa / 20_000, 0), 1))
                                                 Capsule().fill(Color.blue)
                                                     .frame(width: geometry.size.width * min(max(allocations.lifetime / 20_000, 0), 1))
@@ -1655,7 +1667,7 @@ private struct HoldingSectionView: View {
                                 if allocations.isa > 0 || allocations.lifetime > 0 {
                                     HStack(spacing: 14) {
                                         HStack(spacing: 5) {
-                                            Circle().fill(Color(red: 0.68, green: 0.58, blue: 0.92)).frame(width: 8, height: 8)
+                                            Circle().fill(Color(red: 0.12, green: 0.94, blue: 0.48)).frame(width: 8, height: 8)
                                             Text("ISA").font(.caption)
                                         }
                                         HStack(spacing: 5) {
