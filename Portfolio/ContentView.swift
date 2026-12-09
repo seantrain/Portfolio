@@ -36,10 +36,59 @@ private struct PrivacyText: View {
 
 private enum PortfolioDesign {
     static let background = Color.black
-    static let surface = Color(red: 0.055, green: 0.065, blue: 0.06)
-    static let elevatedSurface = Color(red: 0.085, green: 0.10, blue: 0.09)
-    static let outline = Color.white.opacity(0.075)
+    static let surface = Color.white.opacity(0.045)
+    static let elevatedSurface = Color.white.opacity(0.065)
+    static let outline = Color.white.opacity(0.12)
     static let gold = Color(red: 0.94, green: 0.76, blue: 0.40)
+}
+
+private struct PortfolioAtmosphere: View {
+    var body: some View {
+        ZStack {
+            PortfolioDesign.background
+            RadialGradient(
+                colors: [Color(red: 0.06, green: 0.34, blue: 0.20).opacity(0.34), .clear],
+                center: .topLeading, startRadius: 20, endRadius: 520
+            )
+            RadialGradient(
+                colors: [PortfolioDesign.gold.opacity(0.10), .clear],
+                center: .bottomTrailing, startRadius: 10, endRadius: 430
+            )
+        }
+    }
+}
+
+private struct PortfolioGlassModifier: ViewModifier {
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
+            .background(.ultraThinMaterial, in: shape)
+            .overlay {
+                shape.fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.075), Color.white.opacity(0.012), Color.clear],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    )
+                )
+            }
+            .overlay {
+                shape.stroke(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.24), Color.white.opacity(0.055), Color.white.opacity(0.12)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
+            }
+    }
+}
+
+private extension View {
+    func portfolioGlass(cornerRadius: CGFloat = 22) -> some View {
+        modifier(PortfolioGlassModifier(cornerRadius: cornerRadius))
+    }
 }
 
 private enum PortfolioNotificationScheduler {
@@ -323,8 +372,7 @@ private struct PortfolioHistoryChart: View {
             }
         }
         .padding(17)
-        .background(PortfolioDesign.surface, in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(PortfolioDesign.outline, lineWidth: 1))
+        .portfolioGlass(cornerRadius: 22)
     }
 }
 
@@ -517,7 +565,7 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            PortfolioDesign.background.ignoresSafeArea()
+            PortfolioAtmosphere().ignoresSafeArea()
             VStack(spacing: 0) {
                 tabContent(for: selectedTab)
                     .environment(\.portfolioSectionAccent, selectedTab.accentColor)
@@ -719,31 +767,52 @@ struct ContentView: View {
     }
 
     private var bottomNavigationBar: some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5)
-            HStack(spacing: 0) {
-                ForEach(orderedTabs) { tab in
-                    Button { selectTab(tab) } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: tab.symbol)
-                                .font(.system(size: 18, weight: selectedTab == tab ? .semibold : .regular))
-                                .frame(height: 21)
-                            Text(tab.rawValue)
-                                .font(.system(size: 9, weight: selectedTab == tab ? .semibold : .medium))
-                                .lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth: .infinity)
-                        }
-                        .foregroundStyle(selectedTab == tab ? selectedTab.accentColor : Color.secondary)
-                        .frame(maxWidth: .infinity).contentShape(Rectangle())
+        HStack(spacing: 3) {
+            ForEach(orderedTabs) { tab in
+                let isSelected = selectedTab == tab
+                Button { selectTab(tab) } label: {
+                    VStack(spacing: 5) {
+                        Image(systemName: tab.symbol)
+                            .font(.system(size: 18, weight: isSelected ? .semibold : .regular))
+                            .frame(height: 21)
+                        Text(tab.rawValue)
+                            .font(.system(size: 9, weight: isSelected ? .semibold : .medium))
+                            .lineLimit(1).minimumScaleFactor(0.65)
                     }
-                    .buttonStyle(.plain).accessibilityLabel(tab.rawValue)
-                    .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
+                    .foregroundStyle(isSelected ? tab.accentColor : Color.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 3)
+                    .padding(.vertical, 8)
+                    .background {
+                        if isSelected {
+                            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                .fill(Color.white.opacity(0.085))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                        .stroke(tab.accentColor.opacity(0.22), lineWidth: 0.8)
+                                }
+                        }
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.rawValue)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
-            .padding(.horizontal, 4).padding(.top, 8).padding(.bottom, 4)
         }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 7)
+        .portfolioGlass(cornerRadius: 25)
+        .shadow(color: .black.opacity(0.28), radius: 18, y: 7)
+        .padding(.horizontal, 13)
+        .padding(.top, 7)
+        .padding(.bottom, 6)
         .background {
-            Rectangle().fill(Color.black.opacity(0.96)).ignoresSafeArea(edges: .bottom)
+            Rectangle()
+                .fill(Color.black.opacity(0.72))
+                .ignoresSafeArea(edges: .bottom)
         }
+        .animation(.spring(response: 0.34, dampingFraction: 0.78), value: selectedTab)
     }
 
 }
@@ -898,12 +967,12 @@ private struct OverviewTabView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             .padding(22).frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: 25)
-                    .fill(LinearGradient(colors: [Color(red: 0.13, green: 0.115, blue: 0.075), PortfolioDesign.elevatedSurface, PortfolioDesign.surface], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .portfolioGlass(cornerRadius: 25)
+            .overlay {
+                RoundedRectangle(cornerRadius: 25, style: .continuous)
+                    .stroke(PortfolioDesign.gold.opacity(0.28), lineWidth: 1)
             }
-            .overlay(RoundedRectangle(cornerRadius: 25).stroke(PortfolioDesign.gold.opacity(0.30), lineWidth: 1))
-            .shadow(color: PortfolioDesign.gold.opacity(0.07), radius: 18, y: 7)
+            .shadow(color: PortfolioDesign.gold.opacity(0.10), radius: 24, y: 9)
         case "liquidAssets":
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -927,8 +996,7 @@ private struct OverviewTabView: View {
                 }
             }
             .padding(19).frame(maxWidth: .infinity, alignment: .leading)
-            .background(PortfolioDesign.elevatedSurface, in: RoundedRectangle(cornerRadius: 22))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(PortfolioDesign.outline, lineWidth: 1))
+            .portfolioGlass(cornerRadius: 22)
         case "breakdown":
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .firstTextBaseline) {
@@ -951,8 +1019,7 @@ private struct OverviewTabView: View {
                     breakdownRow(item.title, value: item.value, total: totalValue, icon: item.icon)
                 }
             }
-            .padding(19).background(PortfolioDesign.elevatedSurface, in: RoundedRectangle(cornerRadius: 22))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(PortfolioDesign.outline, lineWidth: 1))
+            .padding(19).portfolioGlass(cornerRadius: 22)
         default:
             PortfolioHistoryChart(title: "Overall portfolio history", points: historyPoints)
         }
