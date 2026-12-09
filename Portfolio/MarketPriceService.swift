@@ -1,0 +1,254 @@
+import Foundation
+
+struct MarketPriceService {
+    struct Price: Sendable {
+        let gbp: Double
+        let sourceCurrency: String
+        let sourceName: String
+    }
+
+    enum PriceError: LocalizedError {
+        case invalidSymbol
+        case noQuote
+        case invalidResponse
+        case unsupportedCurrency(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidSymbol: return "Enter a valid market symbol."
+            case .noQuote: return "No current market quote was returned."
+            case .invalidResponse: return "The market-data response could not be read."
+            case .unsupportedCurrency(let currency): return "Could not convert \(currency) into GBP."
+            }
+        }
+    }
+
+    private let session: URLSession
+
+    init(session: URLSession = .shared) {
+        self.session = session
+    }
+
+    static func isVanguardGlobalAllCap(_ symbol: String) -> Bool {
+        let normalized = symbol
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+            .replacingOccurrences(of: " ", with: "")
+        return [
+            "VAFTGAG",
+            "VAFTAG",
+            "VAFTA",
+            "GB00BD3RZ582",
+            "0P00018XAR"
+        ].contains(normalized)
+    }
+
+    struct DividendDates: Sendable {
+        let exDividendDate: Date?
+        let paymentDate: Date?
+    }
+
+    func dividendDates(for symbol: String) async throws -> DividendDates {
+        let cleaned = symbol.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { throw PriceError.invalidSymbol }
+        let encoded = cleaned.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? cleaned
+        // Yahoo's quoteSummary endpoint requires a session cookie and crumb.
+        if let bootstrapURL = URL(string: "https://fc.yahoo.com") {
+            var bootstrap = URLRequest(url: bootstrapURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+            bootstrap.setValue("Mozilla/5.0 Portfolio-iOS/1.0", forHTTPHeaderField: "User-Agent")
+            _ = try? await session.data(for: bootstrap)
+        }
+        var crumbRequest = URLRequest(url: URL(string: "https://query1.finance.yahoo.com/v1/test/getcrumb")!,
+                                      cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        crumbRequest.setValue("Mozilla/5.0 Portfolio-iOS/1.0", forHTTPHeaderField: "User-Agent")
+        let (crumbData, crumbResponse) = try await session.data(for: crumbRequest)
+        guard let crumbHTTP = crumbResponse as? HTTPURLResponse,
+              (200..<300).contains(crumbHTTP.statusCode),
+              let crumb = String(data: crumbData, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+              !crumb.isEmpty else { throw PriceError.noQuote }
+
+        var components = URLComponents(string: "https://query1.finance.yahoo.com/v10/finance/quoteSummary/\(encoded)")
+        components?.queryItems = [
+            URLQueryItem(name: "modules", value: "calendarEvents"),
+            URLQueryItem(name: "formatted", value: "false"),
+            URLQueryItem(name: "lang", value: "en-US"),
+            URLQueryItem(name: "region", value: "US"),
+            URLQueryItem(name: "crumb", value: crumb)
+        ]
+        guard let url = components?.url else { throw PriceError.invalidSymbol }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
+        request.setValue("Mozilla/5.0 Portfolio-iOS/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw PriceError.noQuote
+        }
+        guard
+            let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let summary = root["quoteSummary"] as? [String: Any],
+            let results = summary["result"] as? [[String: Any]],
+            let result = results.first,
+            let calendar = result["calendarEvents"] as? [String: Any]
+        else { throw PriceError.noQuote }
+
+        func dateValue(_ value: Any?) -> Date? {
+            if let number = value as? NSNumber, number.doubleValue > 0 {
+                return Date(timeIntervalSince1970: number.doubleValue)
+            }
+            if let object = value as? [String: Any],
+               let raw = object["raw"] as? NSNumber, raw.doubleValue > 0 {
+                return Date(timeIntervalSince1970: raw.doubleValue)
+            }
+            return nil
+        }
+        return DividendDates(
+            exDividendDate: dateValue(calendar["exDividendDate"]),
+            paymentDate: dateValue(calendar["dividendDate"])
+        )
+    }
+
+    func priceInGBP(for symbol: String) async throws -> Price {
+        let cleaned = symbol.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { throw PriceError.invalidSymbol }
+
+        if Self.isVanguardGlobalAllCap(cleaned) {
+            let nav = try await fetchVanguardGlobalAllCapNAV()
+            return Price(gbp: nav, sourceCurrency: "GBP", sourceName: "Vanguard daily NAV")
+        }
+
+        let quote = try await fetchYahooQuote(symbol: cleaned)
+        guard quote.price > 0 else { throw PriceError.noQuote }
+
+        // Yahoo reports many London-listed shares in GBp (pence), not GBP.
+        // Treating GBp as GBP overstates the holding value by 100x.
+        if quote.currency == "GBp" || quote.currency.uppercased() == "GBX" {
+            return Price(gbp: quote.price / 100, sourceCurrency: "GBP", sourceName: "Yahoo Finance")
+        }
+        if quote.currency.uppercased() == "GBP" {
+            return Price(gbp: quote.price, sourceCurrency: "GBP", sourceName: "Yahoo Finance")
+        }
+
+        let fxSymbol = quote.currency.uppercased() + "GBP=X"
+        let fx = try await fetchYahooQuote(symbol: fxSymbol)
+        guard fx.price > 0 else { throw PriceError.unsupportedCurrency(quote.currency) }
+
+        return Price(gbp: quote.price * fx.price, sourceCurrency: quote.currency, sourceName: "Yahoo Finance")
+    }
+
+    // Vanguard's UK OEIC is not exchange-traded, so its published NAV is used
+    // instead of trying to request an intraday Yahoo Finance quote.
+    private func fetchVanguardGlobalAllCapNAV() async throws -> Double {
+        let urlString = "https://www.vanguard.co.uk/professional/product/fund/equity/8617/ftse-global-all-cap-index-fund-gbp-acc"
+        guard let url = URL(string: urlString) else { throw PriceError.invalidResponse }
+
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw PriceError.noQuote
+        }
+        guard let html = String(data: data, encoding: .utf8) else {
+            throw PriceError.invalidResponse
+        }
+
+        // Vanguard renders the published NAV in the Prices section. Strip markup
+        // before extracting the GBP amount so minor HTML tag changes are tolerated.
+        let withoutScripts = html.replacingOccurrences(
+            of: "(?is)<script[^>]*>.*?</script>",
+            with: " ",
+            options: .regularExpression
+        )
+        let text = withoutScripts
+            .replacingOccurrences(of: "(?s)<[^>]+>", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "&pound;|&#163;|&#xA3;", with: "£", options: .regularExpression)
+            .replacingOccurrences(of: "&nbsp;|&#160;", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+
+        guard let labelRange = text.range(of: "NAV Price (GBP)", options: [.caseInsensitive]) else {
+            throw PriceError.noQuote
+        }
+
+        let followingText = String(text[labelRange.upperBound...].prefix(240))
+        let pattern = "£\\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]+)?|[0-9]+(?:\\.[0-9]+)?)"
+        guard
+            let regex = try? NSRegularExpression(pattern: pattern),
+            let match = regex.firstMatch(in: followingText, range: NSRange(followingText.startIndex..., in: followingText)),
+            let valueRange = Range(match.range(at: 1), in: followingText)
+        else {
+            throw PriceError.noQuote
+        }
+
+        let value = followingText[valueRange].replacingOccurrences(of: ",", with: "")
+        guard let nav = Double(value), nav > 0 else { throw PriceError.invalidResponse }
+        return nav
+    }
+
+    private func fetchYahooQuote(symbol: String) async throws -> (price: Double, currency: String) {
+        var components = URLComponents(string: "https://query1.finance.yahoo.com/v8/finance/chart/\(symbol.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? symbol)")
+        components?.queryItems = [
+            URLQueryItem(name: "range", value: "1d"),
+            URLQueryItem(name: "interval", value: "1m"),
+            URLQueryItem(name: "includePrePost", value: "true")
+        ]
+        guard let url = components?.url else { throw PriceError.invalidSymbol }
+
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        request.setValue("Portfolio-iOS/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw PriceError.noQuote
+        }
+
+        guard
+            let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let chart = root["chart"] as? [String: Any],
+            let results = chart["result"] as? [[String: Any]],
+            let result = results.first,
+            let meta = result["meta"] as? [String: Any],
+            let currency = meta["currency"] as? String
+        else {
+            throw PriceError.noQuote
+        }
+
+        // Compare timestamped regular, pre/post-market and intraday values.
+        // This prevents a stale regular-market value winning over a newer
+        // extended-hours quote or the latest live one-minute candle.
+        var candidates: [(price: Double, time: Double)] = []
+        if let price = (meta["regularMarketPrice"] as? NSNumber)?.doubleValue,
+           price > 0,
+           let time = (meta["regularMarketTime"] as? NSNumber)?.doubleValue {
+            candidates.append((price, time))
+        }
+        for (priceKey, timeKey) in [("preMarketPrice", "preMarketTime"), ("postMarketPrice", "postMarketTime")] {
+            if let price = (meta[priceKey] as? NSNumber)?.doubleValue,
+               price > 0,
+               let time = (meta[timeKey] as? NSNumber)?.doubleValue,
+               time > 0 {
+                candidates.append((price, time))
+            }
+        }
+        if let timestamps = result["timestamp"] as? [NSNumber],
+           let indicators = result["indicators"] as? [String: Any],
+           let quoteGroups = indicators["quote"] as? [[String: Any]],
+           let firstQuote = quoteGroups.first,
+           let closes = firstQuote["close"] as? [Any] {
+            for index in closes.indices.reversed() {
+                guard index < timestamps.count,
+                      let close = closes[index] as? NSNumber,
+                      close.doubleValue > 0 else { continue }
+                candidates.append((close.doubleValue, timestamps[index].doubleValue + 60))
+                break
+            }
+        }
+        guard let latest = candidates.max(by: { $0.time < $1.time }) else {
+            throw PriceError.noQuote
+        }
+        return (latest.price, currency)
+    }
+}

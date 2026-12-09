@@ -1,0 +1,119 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 60;
+    objects = {
+        A10000000000000000000001 /* Portfolio.app */ = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = A10000000000000000000011;
+            buildPhases = (
+                A10000000000000000000021 /* Sources */,
+                A10000000000000000000022 /* Frameworks */,
+                A10000000000000000000023 /* Resources */,
+                
+            );
+            buildRules = ();
+            dependencies = ();
+            name = Portfolio;
+            productName = Portfolio;
+            productReference = A10000000000000000000031 /* Portfolio.app */;
+            productType = "com.apple.product-type.application";
+        };
+        A10000000000000000000002 /* Project object */ = {
+            isa = PBXProject;
+            attributes = {
+                BuildIndependentTargetsInParallel = 1;
+                LastUpgradeCheck = 2700;
+                TargetAttributes = {
+                    A10000000000000000000001 = { CreatedOnToolsVersion = 27.0; };
+                };
+            };
+            buildConfigurationList = A10000000000000000000012;
+            compatibilityVersion = "Xcode 15.0";
+            developmentRegion = en;
+            hasScannedForEncodings = 0;
+            knownRegions = (en, Base,);
+            mainGroup = A10000000000000000000041;
+            productRefGroup = A10000000000000000000042;
+            projectDirPath = "";
+            projectRoot = "";
+            targets = (A10000000000000000000001 /* Portfolio */, );
+        };
+        A10000000000000000000031 /* Portfolio.app */ = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Portfolio.app; sourceTree = BUILT_PRODUCTS_DIR; };
+        A10000000000000000000041 /* Main group */ = {
+            isa = PBXGroup;
+            children = (A10000000000000000000043 /* Portfolio */, A10000000000000000000042 /* Products */,);
+            sourceTree = "<group>";
+        };
+        A10000000000000000000042 /* Products */ = { isa = PBXGroup; children = (A10000000000000000000031 /* Portfolio.app */, ); name = Products; sourceTree = "<group>"; };
+        A10000000000000000000043 /* Portfolio */ = {
+            isa = PBXGroup;
+            children = (A10000000000000000000051 /* PortfolioApp.swift */, A10000000000000000000052 /* Holding.swift */, A10000000000000000000053 /* ContentView.swift */, A10000000000000000000054 /* MarketPriceService.swift */, A10000000000000000000055 /* PortfolioTransaction.swift */, A10000000000000000000056 /* PortfolioSnapshot.swift */, A10000000000000000000057 /* Trading212ImportView.swift */, A10000000000000000000058 /* Assets.xcassets */,);
+            path = Portfolio;
+            sourceTree = "<group>";
+        };
+        A10000000000000000000051 /* PortfolioApp.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioApp.swift; sourceTree = "<group>"; };
+        A10000000000000000000052 /* Holding.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Holding.swift; sourceTree = "<group>"; };
+        A10000000000000000000053 /* ContentView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+        A10000000000000000000054 /* MarketPriceService.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarketPriceService.swift; sourceTree = "<group>"; };
+        A10000000000000000000055 /* PortfolioTransaction.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioTransaction.swift; sourceTree = "<group>"; };
+        A10000000000000000000056 /* PortfolioSnapshot.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioSnapshot.swift; sourceTree = "<group>"; };
+        A10000000000000000000057 /* Trading212ImportView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Trading212ImportView.swift; sourceTree = "<group>"; };
+        A10000000000000000000058 /* Assets.xcassets */ = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+        A10000000000000000000024 /* Assets.xcassets in Resources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000058 /* Assets.xcassets */; };
+        A10000000000000000000061 /* PortfolioApp.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000051; };
+        A10000000000000000000062 /* Holding.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000052; };
+        A10000000000000000000063 /* ContentView.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000053; };
+        A10000000000000000000064 /* MarketPriceService.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000054; };
+        A10000000000000000000065 /* PortfolioTransaction.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000055; };
+        A10000000000000000000066 /* PortfolioSnapshot.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000056; };
+        A10000000000000000000067 /* Trading212ImportView.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000057; };
+        A10000000000000000000021 /* Sources */ = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000061, A10000000000000000000062, A10000000000000000000063, A10000000000000000000064, A10000000000000000000065, A10000000000000000000066, A10000000000000000000067, ); runOnlyForDeploymentPostprocessing = 0; };
+        A10000000000000000000022 /* Frameworks */ = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        A10000000000000000000023 /* Resources */ = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000024 /* Assets.xcassets in Resources */,); runOnlyForDeploymentPostprocessing = 0; };
+        A10000000000000000000071 /* Project Debug */ = { isa = XCBuildConfiguration; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; name = Debug; };
+        A10000000000000000000072 /* Project Release */ = { isa = XCBuildConfiguration; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; name = Release; };
+        A10000000000000000000073 /* Target Debug */ = { isa = XCBuildConfiguration; buildSettings = {
+                        CODE_SIGN_STYLE = Automatic;
+            CURRENT_PROJECT_VERSION = 1;
+            GENERATE_INFOPLIST_FILE = YES;
+            INFOPLIST_KEY_CFBundleDisplayName = Portfolio;
+            INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
+            INFOPLIST_KEY_NSFaceIDUsageDescription = "Unlock your portfolio with Face ID.";
+            INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+            IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+            MARKETING_VERSION = 1.0;
+            ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+            PRODUCT_BUNDLE_IDENTIFIER = com.seantrain.Portfolio;
+            PRODUCT_NAME = "$(TARGET_NAME)";
+            SDKROOT = iphoneos;
+            SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+            SWIFT_EMIT_LOC_STRINGS = YES;
+            SWIFT_VERSION = 5.0;
+            TARGETED_DEVICE_FAMILY = "1";
+        }; name = Debug; };
+        A10000000000000000000074 /* Target Release */ = { isa = XCBuildConfiguration; buildSettings = {
+                        CODE_SIGN_STYLE = Automatic;
+            CURRENT_PROJECT_VERSION = 1;
+            GENERATE_INFOPLIST_FILE = YES;
+            INFOPLIST_KEY_CFBundleDisplayName = Portfolio;
+            INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
+            INFOPLIST_KEY_NSFaceIDUsageDescription = "Unlock your portfolio with Face ID.";
+            INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+            IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+            MARKETING_VERSION = 1.0;
+            ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+            PRODUCT_BUNDLE_IDENTIFIER = com.seantrain.Portfolio;
+            PRODUCT_NAME = "$(TARGET_NAME)";
+            SDKROOT = iphoneos;
+            SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+            SWIFT_EMIT_LOC_STRINGS = YES;
+            SWIFT_VERSION = 5.0;
+            TARGETED_DEVICE_FAMILY = "1";
+        }; name = Release; };
+        A10000000000000000000011 /* Target configuration list */ = { isa = XCConfigurationList; buildConfigurations = (A10000000000000000000073, A10000000000000000000074,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        A10000000000000000000012 /* Project configuration list */ = { isa = XCConfigurationList; buildConfigurations = (A10000000000000000000071, A10000000000000000000072,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+    };
+    rootObject = A10000000000000000000002 /* Project object */;
+}

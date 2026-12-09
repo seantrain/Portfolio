@@ -1,0 +1,55 @@
+name: Build integrity
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify required iOS project files
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Check required build files
+        shell: bash
+        run: |
+          set -euo pipefail
+          required_files=(
+            ".github/workflows/ios-build.yml"
+            "Portfolio.xcodeproj/project.pbxproj"
+            "Portfolio.xcodeproj/xcshareddata/xcschemes/Portfolio.xcscheme"
+            "Portfolio/PortfolioApp.swift"
+            "Portfolio/ContentView.swift"
+            "Portfolio/Holding.swift"
+            "Portfolio/MarketPriceService.swift"
+            "Portfolio/Portfolio.entitlements"
+            "Portfolio/PortfolioSnapshot.swift"
+            "Portfolio/PortfolioTransaction.swift"
+            "Portfolio/Trading212ImportView.swift"
+            "Portfolio/Assets.xcassets/Contents.json"
+          )
+          missing=()
+          for file in "${required_files[@]}"; do
+            if [[ ! -f "$file" ]]; then missing+=("$file"); fi
+          done
+          if (( ${#missing[@]} > 0 )); then
+            printf 'ERROR: Required iOS build files are missing:\n'
+            printf '  - %s\n' "${missing[@]}"
+            exit 1
+          fi
+          if ! grep -Eq '^  push:' .github/workflows/ios-build.yml ||
+             ! grep -Eq '^  workflow_dispatch:' .github/workflows/ios-build.yml; then
+            echo "ERROR: iOS build workflow is missing its push or manual trigger."
+            exit 1
+          fi
+          echo "All required iOS build files and workflow triggers are present."
