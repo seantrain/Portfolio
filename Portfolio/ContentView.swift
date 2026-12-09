@@ -64,7 +64,7 @@ private struct PortfolioGlassModifier: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
-            .background(.ultraThinMaterial, in: shape)
+            .glassEffect(.regular, in: shape)
             .overlay {
                 shape.fill(
                     LinearGradient(
