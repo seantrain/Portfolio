@@ -72,6 +72,8 @@ private struct PortfolioGlassModifier: ViewModifier {
                         startPoint: .topLeading, endPoint: .bottomTrailing
                     )
                 )
+                // Decorative glass highlights must never sit in the hit-testing path.
+                .allowsHitTesting(false)
             }
             .overlay {
                 shape.stroke(
@@ -81,6 +83,7 @@ private struct PortfolioGlassModifier: ViewModifier {
                     ),
                     lineWidth: 1
                 )
+                .allowsHitTesting(false)
             }
     }
 }
