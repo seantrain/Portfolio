@@ -749,7 +749,7 @@ struct ContentView: View {
                 // Add a real trailing margin to every descendant ScrollView/List's
                 // scrollable content. Safe-area padding alone does not move the final row
                 // far enough above this floating bar on all section layouts.
-                .contentMargins(.bottom, 120, for: .scrollContent)
+                .contentMargins(.bottom, 20, for: .scrollContent)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     bottomNavigationBar
                 }
