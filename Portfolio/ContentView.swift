@@ -737,8 +737,9 @@ struct ContentView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     VStack(spacing: 0) {
                         bottomNavigationBar
-                        // Keep scrollable section content clear of the floating glass bar.
-                        Color.clear.frame(height: 20)
+                        // Reserve enough trailing scroll space for the final card or list row
+                        // to move fully above the floating glass navigation bar.
+                        Color.clear.frame(height: 104)
                     }
                 }
             .overlay(alignment: .topLeading) {
