@@ -730,13 +730,13 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             PortfolioAtmosphere().ignoresSafeArea()
-            VStack(spacing: 0) {
-                tabContent(for: selectedTab)
-                    .environment(\.portfolioSectionAccent, selectedTab.accentColor)
-                    .tint(selectedTab.accentColor)
-                    .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
-                bottomNavigationBar
-            }
+            tabContent(for: selectedTab)
+                .environment(\.portfolioSectionAccent, selectedTab.accentColor)
+                .tint(selectedTab.accentColor)
+                .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    bottomNavigationBar
+                }
             .overlay(alignment: .topLeading) {
                 if hiddenTabs.contains(selectedTab) && selectedTab != .pension && selectedTab != .financialIndependence {
                     Button {
@@ -1089,17 +1089,19 @@ private struct OverviewTabView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) { MoreMenuButton(hiddenTabs: hiddenTabs, onSelectTab: onSelectTab) }
                 ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 8) {
-                        Button {
-                            Task { await refreshAction() }
-                        } label: {
-                            if isRefreshing { ProgressView().controlSize(.small) }
-                            else { Image(systemName: "arrow.clockwise") }
-                        }
-                        .disabled(isRefreshing)
-                        .accessibilityLabel("Refresh prices")
-                        PriceRefreshTimestamp()
+                    Button {
+                        Task { await refreshAction() }
+                    } label: {
+                        if isRefreshing { ProgressView().controlSize(.small) }
+                        else { Image(systemName: "arrow.clockwise") }
                     }
+                    .disabled(isRefreshing)
+                    .accessibilityLabel("Refresh prices")
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    PriceRefreshTimestamp()
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
                 }
             }
             .sheet(isPresented: $showingSettings) { SettingsView() }
@@ -2311,17 +2313,19 @@ private struct HoldingSectionView: View {
             .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 8) {
-                        Button {
-                            Task { await refreshAction() }
-                        } label: {
-                            if isRefreshing { ProgressView().controlSize(.small) }
-                            else { Image(systemName: "arrow.clockwise") }
-                        }
-                        .disabled(isRefreshing)
-                        .accessibilityLabel("Refresh prices")
-                        PriceRefreshTimestamp()
+                    Button {
+                        Task { await refreshAction() }
+                    } label: {
+                        if isRefreshing { ProgressView().controlSize(.small) }
+                        else { Image(systemName: "arrow.clockwise") }
                     }
+                    .disabled(isRefreshing)
+                    .accessibilityLabel("Refresh prices")
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    PriceRefreshTimestamp()
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
                 }
                 if allowImport && !numbersHidden {
                     ToolbarItem(placement: .topBarLeading) {
