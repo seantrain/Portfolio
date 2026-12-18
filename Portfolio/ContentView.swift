@@ -352,6 +352,12 @@ private struct PortfolioBenchmarkService {
     }
 }
 
+private struct PortfolioBenchmarkSeries: Identifiable {
+    let benchmark: PortfolioBenchmark
+    let points: [PortfolioHistoryPoint]
+    var id: PortfolioBenchmark { benchmark }
+}
+
 private struct PortfolioHistoryChart: View {
     @Environment(\\.portfolioNumbersHidden) private var numbersHidden
     @Environment(\\.portfolioSectionAccent) private var sectionAccent
@@ -369,10 +375,10 @@ private struct PortfolioHistoryChart: View {
         guard let start = selectedRange.startDate(from: .now) else { return points }
         return points.filter { $0.date >= start }
     }
-    private var visibleBenchmarks: [(benchmark: PortfolioBenchmark, points: [PortfolioHistoryPoint])] {
+    private var visibleBenchmarks: [PortfolioBenchmarkSeries] {
         PortfolioBenchmark.allCases.compactMap { benchmark in
             guard enabledBenchmarks.contains(benchmark), let values = benchmarkSeries[benchmark], !values.isEmpty else { return nil }
-            return (benchmark, values)
+            return PortfolioBenchmarkSeries(benchmark: benchmark, points: values)
         }
     }
     private var selectedPoint: PortfolioHistoryPoint? {
@@ -432,7 +438,7 @@ private struct PortfolioHistoryChart: View {
                     if let benchmarkError {
                         Text(benchmarkError).font(.caption2).foregroundStyle(.secondary)
                     } else if !enabledBenchmarks.isEmpty {
-                        Text("Benchmarks are rebased to the portfolio value at the start of this period.")
+                        Text("GBP-listed ETF proxies; adjusted prices include distributions. Each line is rebased to the portfolio value at the start of this period.")
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                 }
