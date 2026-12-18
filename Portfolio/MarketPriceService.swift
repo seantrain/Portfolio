@@ -117,7 +117,10 @@ struct MarketPriceService {
             return Price(gbp: nav, sourceCurrency: "GBP", sourceName: "Vanguard daily NAV")
         }
 
-        let quote = try await fetchYahooQuote(symbol: cleaned)
+        // Trading 212's instrument identifier for the GBP Vanguard S&P 500
+        // UCITS ETF is VUAGI_EQ. Yahoo Finance lists the same LSE line as VUAG.L.
+        let yahooSymbol = cleaned.uppercased() == "VUAGI_EQ" ? "VUAG.L" : cleaned
+        let quote = try await fetchYahooQuote(symbol: yahooSymbol)
         guard quote.price > 0 else { throw PriceError.noQuote }
 
         // Yahoo reports many London-listed shares in GBp (pence), not GBP.
