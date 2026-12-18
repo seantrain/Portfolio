@@ -1113,8 +1113,9 @@ private struct OverviewTabView: View {
                 }
                 .padding(18)
             }
-            .background(PortfolioDesign.background)
+            .background(colorScheme == .light ? Color(uiColor: .systemBackground) : PortfolioDesign.background)
             .navigationTitle("Overview")
+            .toolbarColorScheme(colorScheme == .light ? .light : .dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     MoreMenuButton(
