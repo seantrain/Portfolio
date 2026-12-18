@@ -714,7 +714,10 @@ struct ContentView: View {
             }
         }
         guard !isRefreshing, !Task.isCancelled else { return }
-        let eligible = holdings.filter { $0.assetType != "Cash" && $0.assetType != "Other" && $0.assetType != "Managed funds" }
+        let eligible = holdings.filter {
+            $0.assetType != "Cash" && $0.assetType != "Other" &&
+            ($0.assetType != "Managed funds" || !$0.symbol.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
         guard !eligible.isEmpty else {
             recordSnapshot()
             return
@@ -723,20 +726,19 @@ struct ContentView: View {
         defer { isRefreshing = false }
         let service = MarketPriceService()
         for holding in eligible {
+            holding.lastRefreshAttemptAt = .now
             do {
-                holding.lastRefreshAttemptAt = .now
-                do {
-                    let quote = try await service.priceInGBP(for: holding.symbol)
-                    holding.currentPrice = quote.gbp
-                    holding.currency = "GBP"
-                    holding.updatedAt = .now
-                    holding.quoteTimestamp = quote.quoteTimestamp
-                    holding.quoteRetrievedAt = .now
-                    holding.quoteSource = quote.sourceName + " · " + quote.marketStatus
-                    holding.lastRefreshError = nil
-                } catch {
-                    holding.lastRefreshError = error.localizedDescription
-                }
+                let quote = try await service.priceInGBP(for: holding.symbol)
+                holding.currentPrice = quote.gbp
+                holding.currency = "GBP"
+                holding.updatedAt = .now
+                holding.quoteTimestamp = quote.quoteTimestamp
+                holding.quoteRetrievedAt = .now
+                holding.quoteSource = quote.sourceName + " · " + quote.marketStatus
+                holding.lastRefreshError = nil
+            } catch {
+                holding.lastRefreshError = error.localizedDescription
+                // Keep the last good price and its original quote timestamp.
             }
         }
         recordSnapshot()
