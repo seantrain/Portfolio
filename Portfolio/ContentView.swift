@@ -2036,7 +2036,12 @@ private struct BrokerageFolderView: View {
 
 private struct PriceFreshnessOverview: View {
     let holdings: [Holding]
-    private var marketHoldings: [Holding] { holdings.filter { !$0.isManualValuation } }
+    private var marketHoldings: [Holding] {
+        holdings.filter {
+            !$0.isManualValuation && $0.assetType != "Cash" && $0.assetType != "Other" &&
+            ($0.assetType != "Managed funds" || !$0.symbol.isEmpty)
+        }
+    }
     private var staleCount: Int { marketHoldings.filter(\.isQuoteStale).count }
     private var failedCount: Int { marketHoldings.filter { $0.lastRefreshError != nil }.count }
     private var awaitingCount: Int { marketHoldings.filter { $0.freshnessReferenceDate == nil && $0.lastRefreshError == nil }.count }
@@ -2071,6 +2076,7 @@ private struct HoldingFreshnessLabel: View {
     private var referenceDate: Date? { holding.freshnessReferenceDate }
     private var isStale: Bool { holding.isQuoteStale }
     private var statusText: String {
+        if holding.assetType == "Cash" || holding.assetType == "Other" { return "Not market-priced" }
         if isManual { return "Manual valuation" }
         if holding.lastRefreshError != nil && referenceDate == nil { return "Price unavailable" }
         if isStale { return "Stale price" }
@@ -2078,7 +2084,7 @@ private struct HoldingFreshnessLabel: View {
         return "Updated " + referenceDate.formatted(.relative(presentation: .named))
     }
     private var statusColor: Color {
-        if isManual { return .secondary }
+        if isManual || holding.assetType == "Cash" || holding.assetType == "Other" { return .secondary }
         if isStale || (holding.lastRefreshError != nil && referenceDate == nil) { return .orange }
         return .secondary
     }
