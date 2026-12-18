@@ -216,37 +216,100 @@ struct MarketPriceService {
             throw PriceError.noQuote
         }
 
-        // Compare timestamped regular, pre/post-market and intraday values.
-        // This prevents a stale regular-market value winning over a newer
-        // extended-hours quote or the latest live one-minute candle.
-        var candidates: [(price: Double, time: Double)] = []
+        // Yahoo's chart endpoint includes pre/post-market candles when
+        // includePrePost=true. Use Yahoo's exchange-local trading-period
+        // timestamps to decide which session's prices are eligible:
+        // regular-session prices while the exchange is open; extended-hours
+        // prices while it is closed. Fall back safely if Yahoo omits periods.
+        struct TradingPeriod {
+            let start: Double
+            let end: Double
+
+            func contains(_ timestamp: Double) -> Bool {
+                timestamp >= start && timestamp < end
+            }
+        }
+
+        func tradingPeriod(_ name: String) -> TradingPeriod? {
+            guard
+                let periods = meta["currentTradingPeriod"] as? [String: Any],
+                let value = periods[name] as? [String: Any],
+                let start = (value["start"] as? NSNumber)?.doubleValue,
+                let end = (value["end"] as? NSNumber)?.doubleValue,
+                start > 0, end > start
+            else { return nil }
+            return TradingPeriod(start: start, end: end)
+        }
+
+        let prePeriod = tradingPeriod("pre")
+        let regularPeriod = tradingPeriod("regular")
+        let postPeriod = tradingPeriod("post")
+        let hasTradingPeriods = prePeriod != nil || regularPeriod != nil || postPeriod != nil
+        let now = Date().timeIntervalSince1970
+        let regularSessionIsOpen = regularPeriod?.contains(now) ?? false
+
+        var regularCandidates: [(price: Double, time: Double)] = []
+        var extendedCandidates: [(price: Double, time: Double)] = []
+        var allCandleCandidates: [(price: Double, time: Double)] = []
+
         if let price = (meta["regularMarketPrice"] as? NSNumber)?.doubleValue,
            price > 0,
-           let time = (meta["regularMarketTime"] as? NSNumber)?.doubleValue {
-            candidates.append((price, time))
+           let time = (meta["regularMarketTime"] as? NSNumber)?.doubleValue,
+           time > 0 {
+            regularCandidates.append((price, time))
         }
+
         for (priceKey, timeKey) in [("preMarketPrice", "preMarketTime"), ("postMarketPrice", "postMarketTime")] {
             if let price = (meta[priceKey] as? NSNumber)?.doubleValue,
                price > 0,
                let time = (meta[timeKey] as? NSNumber)?.doubleValue,
                time > 0 {
-                candidates.append((price, time))
+                extendedCandidates.append((price, time))
             }
         }
+
         if let timestamps = result["timestamp"] as? [NSNumber],
            let indicators = result["indicators"] as? [String: Any],
            let quoteGroups = indicators["quote"] as? [[String: Any]],
            let firstQuote = quoteGroups.first,
            let closes = firstQuote["close"] as? [Any] {
-            for index in closes.indices.reversed() {
+            for index in closes.indices {
                 guard index < timestamps.count,
                       let close = closes[index] as? NSNumber,
                       close.doubleValue > 0 else { continue }
-                candidates.append((close.doubleValue, timestamps[index].doubleValue + 60))
-                break
+
+                let timestamp = timestamps[index].doubleValue
+                let candidate = (price: close.doubleValue, time: timestamp)
+                allCandleCandidates.append(candidate)
+
+                if let regularPeriod, regularPeriod.contains(timestamp) {
+                    regularCandidates.append(candidate)
+                } else if prePeriod?.contains(timestamp) == true || postPeriod?.contains(timestamp) == true {
+                    extendedCandidates.append(candidate)
+                }
             }
         }
-        guard let latest = candidates.max(by: { $0.time < $1.time }) else {
+
+        let selectedCandidates: [(price: Double, time: Double)]
+        if hasTradingPeriods {
+            if regularSessionIsOpen {
+                // Ignore pre/post quotes during the regular session, even if
+                // Yahoo reports a later or stale extended-hours timestamp.
+                selectedCandidates = regularCandidates
+            } else {
+                // When closed, prefer the latest available pre/post-market
+                // trade; retain the last regular close if extended data is absent.
+                selectedCandidates = extendedCandidates.isEmpty
+                    ? regularCandidates
+                    : extendedCandidates
+            }
+        } else {
+            // Compatibility fallback for symbols for which Yahoo omits the
+            // currentTradingPeriod metadata.
+            selectedCandidates = regularCandidates + extendedCandidates + allCandleCandidates
+        }
+
+        guard let latest = selectedCandidates.max(by: { $0.time < $1.time }) else {
             throw PriceError.noQuote
         }
         return (latest.price, currency)
