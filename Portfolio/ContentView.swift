@@ -178,6 +178,7 @@ private enum PortfolioTab: String, CaseIterable, Identifiable {
     case crypto = "Crypto"
     case property = "Property"
     case pension = "Pension"
+    case financialIndependence = "Financial Independence"
     var id: String { rawValue }
     static let defaultOrder = ["Overview", "Stocks", "ISAs", "Cash", "Crypto", "Property"]
     var accentColor: Color {
@@ -188,6 +189,7 @@ private enum PortfolioTab: String, CaseIterable, Identifiable {
         case .cash: return Color(red: 0.12, green: 0.94, blue: 0.48)
         case .crypto: return Color(red: 0.95, green: 0.62, blue: 0.28)
         case .pension: return Color.cyan
+        case .financialIndependence: return PortfolioDesign.gold
         }
     }
     var symbol: String {
@@ -199,6 +201,7 @@ private enum PortfolioTab: String, CaseIterable, Identifiable {
         case .crypto: return "bitcoinsign.circle"
         case .property: return "house"
         case .pension: return "banknote"
+        case .financialIndependence: return "target"
         }
     }
 }
@@ -853,6 +856,12 @@ struct ContentView: View {
         case .pension:
             PensionTabView(pensions: pensionBalances, snapshots: snapshots,
                            onBack: { selectTab(overflowReturnTab ?? .overview) })
+        case .financialIndependence:
+            FinancialIndependenceView(
+                accessibleAssets: holdings.reduce(0) { $0 + ($1.assetType == "Crypto" || !["Stocks ISA", "Lifetime ISA"].contains($1.accountType ?? "") ? $1.marketValue : 0) } + activeCashAccounts.filter { !["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance } + activeCashAccounts.filter { ["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance },
+                pensionAssets: pensionValue,
+                onBack: { selectTab(overflowReturnTab ?? .overview) }
+            )
         }
     }
 
@@ -1168,6 +1177,26 @@ private struct OverviewTabView: View {
                     Rectangle().fill(PortfolioDesign.outline).frame(width: 1, height: 34).padding(.horizontal, 14)
                     metricCell(title: "CASH & SAVINGS", value: cash, icon: "banknote")
                 }
+                Button {
+                    onSelectTab(.financialIndependence)
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "target").font(.system(size: 17, weight: .semibold))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Financial Independence").font(.subheadline.weight(.semibold))
+                            Text("Plan your path to financial freedom").font(.caption2).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "arrow.up.right").font(.caption.weight(.bold))
+                    }
+                    .foregroundStyle(PortfolioDesign.gold)
+                    .padding(13)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(PortfolioDesign.gold.opacity(0.09), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(PortfolioDesign.gold.opacity(0.22), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the Financial Independence dashboard and scenario simulator")
             }
             .padding(19).frame(maxWidth: .infinity, alignment: .leading)
             .portfolioGlass(cornerRadius: 22)
@@ -1264,6 +1293,230 @@ private struct OverviewTabView: View {
     }
 }
 
+
+
+private struct FinancialIndependenceView: View {
+    @Environment(\\.portfolioNumbersHidden) private var numbersHidden
+    let accessibleAssets: Double
+    let pensionAssets: Double
+    let onBack: () -> Void
+
+    @State private var currentAge = 27.0
+    @State private var targetRetirementAge = 40.0
+    @State private var annualContribution = 12000.0
+    @State private var annualPensionContribution = 7800.0
+    @State private var annualSpending = 30000.0
+    @State private var annualReturn = 5.0
+    @State private var withdrawalRate = 4.0
+
+    private var targetPortfolio: Double {
+        annualSpending / max(withdrawalRate / 100, 0.005)
+    }
+    private var yearsToRetirement: Int {
+        max(0, Int(targetRetirementAge - currentAge))
+    }
+    private func projected(_ starting: Double, contribution: Double, years: Int) -> Double {
+        guard years > 0 else { return starting }
+        return (0..<years).reduce(starting) { value, _ in
+            value * (1 + annualReturn / 100) + contribution
+        }
+    }
+    private var projectedAccessible: Double {
+        projected(accessibleAssets, contribution: annualContribution, years: yearsToRetirement)
+    }
+    private var projectedPension: Double {
+        projected(pensionAssets, contribution: annualPensionContribution, years: yearsToRetirement)
+    }
+    private var projectedWithdrawal: Double {
+        projectedAccessible * withdrawalRate / 100
+    }
+    private var estimatedFIYears: Int? {
+        if accessibleAssets >= targetPortfolio { return 0 }
+        guard annualContribution > 0 || annualReturn > 0 else { return nil }
+        for years in 1...80 where projected(accessibleAssets, contribution: annualContribution, years: years) >= targetPortfolio {
+            return years
+        }
+        return nil
+    }
+    private var estimatedFIAge: Int? {
+        estimatedFIYears.map { Int(currentAge) + $0 }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("YOUR FINANCIAL INDEPENDENCE PLAN")
+                            .font(.caption.weight(.bold)).tracking(1.2).foregroundStyle(PortfolioDesign.gold)
+                        Text("Make work optional.")
+                            .font(.title2.bold())
+                        Text("Model when your investments could support your lifestyle, while keeping pension wealth separate until it becomes accessible.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .padding(19).frame(maxWidth: .infinity, alignment: .leading)
+                    .portfolioGlass(cornerRadius: 22)
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Current position").font(.title3.bold())
+                        HStack(spacing: 10) {
+                            fiMetric(title: "ACCESSIBLE ASSETS", value: accessibleAssets, tint: PortfolioDesign.gold)
+                            fiMetric(title: "PENSION", value: pensionAssets, tint: .cyan)
+                        }
+                        Text("Accessible assets include your GIA, ISAs, crypto and cash. Property equity is excluded. Pension assets are shown separately and are not counted towards your early-retirement target.")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .padding(17).portfolioGlass(cornerRadius: 20)
+
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Financial independence target").font(.title3.bold())
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("Target portfolio").font(.subheadline).foregroundStyle(.secondary)
+                            Spacer()
+                            PrivacyText(value: targetPortfolio.formatted(.currency(code: "GBP").precision(.fractionLength(0))))
+                                .font(.title2.bold()).monospacedDigit()
+                        }
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("Annual spending").font(.subheadline).foregroundStyle(.secondary)
+                            Spacer()
+                            PrivacyText(value: annualSpending.formatted(.currency(code: "GBP").precision(.fractionLength(0))))
+                                .font(.headline).monospacedDigit()
+                        }
+                        Slider(value: $annualSpending, in: 10000...100000, step: 1000)
+                            .tint(PortfolioDesign.gold)
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("Withdrawal rate").font(.subheadline).foregroundStyle(.secondary)
+                            Spacer()
+                            Text(String(format: "%.1f%%", withdrawalRate)).font(.headline).monospacedDigit()
+                        }
+                        Slider(value: $withdrawalRate, in: 2.5...5.0, step: 0.25)
+                            .tint(PortfolioDesign.gold)
+                        Text("The target is annual spending divided by your chosen withdrawal rate. This is an illustrative planning assumption, not a guaranteed safe withdrawal rate.")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .padding(17).portfolioGlass(cornerRadius: 20)
+
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Growth assumptions").font(.title3.bold())
+                        fiSlider(title: "Current age", value: $currentAge, range: 18...65, step: 1, format: "%.0f")
+                        fiSlider(title: "Target retirement age", value: $targetRetirementAge, range: 18...70, step: 1, format: "%.0f")
+                        fiSlider(title: "Annual investment return", value: $annualReturn, range: 0...10, step: 0.25, format: "%.2f%%")
+                        fiSlider(title: "Annual accessible contributions", value: $annualContribution, range: 0...100000, step: 1000, currency: true)
+                        fiSlider(title: "Annual pension contributions", value: $annualPensionContribution, range: 0...50000, step: 500, currency: true)
+                        Text("Contributions are assumed to be added at each year-end. Returns are nominal, constant and before inflation, fees and tax.")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .padding(17).portfolioGlass(cornerRadius: 20)
+
+                    VStack(alignment: .leading, spacing: 13) {
+                        Text("Projection at retirement").font(.title3.bold())
+                        HStack {
+                            fiMetric(title: "ACCESSIBLE", value: projectedAccessible, tint: PortfolioDesign.gold)
+                            fiMetric(title: "PENSION", value: projectedPension, tint: .cyan)
+                        }
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("Potential annual withdrawal").font(.subheadline).foregroundStyle(.secondary)
+                            Spacer()
+                            PrivacyText(value: projectedWithdrawal.formatted(.currency(code: "GBP").precision(.fractionLength(0))))
+                                .font(.headline).monospacedDigit()
+                        }
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("Target portfolio").font(.subheadline).foregroundStyle(.secondary)
+                            Spacer()
+                            PrivacyText(value: targetPortfolio.formatted(.currency(code: "GBP").precision(.fractionLength(0))))
+                                .font(.headline).monospacedDigit()
+                        }
+                        GeometryReader { proxy in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.white.opacity(0.08))
+                                Capsule().fill(PortfolioDesign.gold)
+                                    .frame(width: proxy.size.width * min(1, max(0, projectedAccessible / max(targetPortfolio, 1))))
+                            }
+                        }.frame(height: 8)
+                        Text(projectedAccessible >= targetPortfolio
+                             ? "Your projected accessible portfolio reaches the target by age \(Int(targetRetirementAge))."
+                             : "At age \(Int(targetRetirementAge)), the projected accessible portfolio is \((targetPortfolio - projectedAccessible).formatted(.currency(code: "GBP").precision(.fractionLength(0)))) below your target.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(17).portfolioGlass(cornerRadius: 20)
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Estimated financial independence age").font(.title3.bold())
+                        if let age = estimatedFIAge {
+                            Text("Around age \(age)").font(.system(size: 30, weight: .bold, design: .rounded))
+                                .foregroundStyle(PortfolioDesign.gold)
+                            Text("Based on your accessible assets, annual contributions, assumed return and spending target. Pension assets are excluded from this early-access estimate.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            Text("Not reached within 80 years using these assumptions.")
+                                .font(.subheadline.weight(.semibold))
+                            Text("Try increasing contributions or adjusting your spending and return assumptions.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(17).portfolioGlass(cornerRadius: 20)
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Scenario comparison").font(.title3.bold())
+                        ForEach([35, 40, 45], id: \\.self) { age in
+                            let years = max(0, age - Int(currentAge))
+                            let accessible = projected(accessibleAssets, contribution: annualContribution, years: years)
+                            let pension = projected(pensionAssets, contribution: annualPensionContribution, years: years)
+                            HStack {
+                                Text("Age \(age)").font(.subheadline.weight(.semibold)).frame(width: 55, alignment: .leading)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    PrivacyText(value: accessible.formatted(.currency(code: "GBP").precision(.fractionLength(0))))
+                                        .font(.subheadline.weight(.semibold)).monospacedDigit()
+                                    Text("Accessible · Pension \(pension.formatted(.currency(code: "GBP").precision(.fractionLength(0))))")
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(accessible >= targetPortfolio ? "Target met" : "Below target")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(accessible >= targetPortfolio ? Color.green : Color.secondary)
+                            }
+                            if age != 45 { Divider().overlay(PortfolioDesign.outline) }
+                        }
+                    }
+                    .padding(17).portfolioGlass(cornerRadius: 20)
+                }
+                .padding(18)
+            }
+            .background(PortfolioDesign.background)
+            .navigationTitle("Financial Independence")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: onBack) { Label("Back", systemImage: "chevron.left") }
+                }
+            }
+        }
+    }
+
+    private func fiMetric(title: String, value: Double, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.caption2.weight(.bold)).tracking(0.7).foregroundStyle(.secondary)
+            PrivacyText(value: value.formatted(.currency(code: "GBP").precision(.fractionLength(0))))
+                .font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(tint)
+                .lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+    }
+
+    private func fiSlider(title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, format: String, currency: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(title).font(.subheadline).foregroundStyle(.secondary)
+                Spacer()
+                Text(currency ? value.wrappedValue.formatted(.currency(code: "GBP").precision(.fractionLength(0))) : String(format: format, value.wrappedValue))
+                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+            }
+            Slider(value: value, in: range, step: step).tint(PortfolioDesign.gold)
+        }
+    }
+}
 
 private struct PensionTabView: View {
     @Environment(\.portfolioNumbersHidden) private var numbersHidden
