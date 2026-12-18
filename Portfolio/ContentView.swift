@@ -3722,7 +3722,7 @@ private struct CashTabView: View {
                 }
                 if orderedGroupedAccounts.count > 1 {
                     Section {
-                        Picker("Sort Folders", selection: folderSortSelection) {
+                        Picker("Sort Accounts", selection: folderSortSelection) {
                             ForEach(CashFolderSort.allCases) { option in Text(option.rawValue).tag(option) }
                         }
                     }
@@ -4617,7 +4617,7 @@ private struct PropertyTabView: View {
                 }
                 if orderedCategories.count > 1 {
                     Section {
-                        Picker("Sort Folders", selection: folderSortSelection) {
+                        Picker("Sort Properties", selection: folderSortSelection) {
                             ForEach(PropertySort.allCases) { option in Text(option.rawValue).tag(option) }
                         }
                     }
