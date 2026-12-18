@@ -110,9 +110,11 @@ struct MarketPriceService {
         )
     }
 
-    func priceInGBP(for symbol: String) async throws -> Price {
+    func priceInGBP(for symbol: String, name: String? = nil) async throws -> Price {
         let cleaned = symbol.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty else { throw PriceError.invalidSymbol }
+        guard !cleaned.isEmpty || !(name ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw PriceError.invalidSymbol
+        }
 
         if Self.isVanguardGlobalAllCap(cleaned) {
             let nav = try await fetchVanguardGlobalAllCapNAV()
@@ -122,7 +124,17 @@ struct MarketPriceService {
         // Trading 212's instrument identifier for the GBP Vanguard S&P 500
         // UCITS ETF is VUAGI_EQ. Yahoo Finance lists the same LSE line as VUAG.L.
         let yahooSymbol = cleaned.uppercased() == "VUAGI_EQ" ? "VUAG.L" : cleaned
-        let quote = try await fetchYahooQuote(symbol: yahooSymbol)
+        let quote: (price: Double, currency: String, timestamp: Date, marketStatus: String)
+        do {
+            // Always prefer the explicit ticker. A company-name lookup is only
+            // attempted when Yahoo cannot return a usable quote for that ticker.
+            quote = try await fetchYahooQuote(symbol: yahooSymbol)
+        } catch {
+            guard let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw error
+            }
+            quote = try await fetchYahooQuoteByName(name)
+        }
         guard quote.price > 0 else { throw PriceError.noQuote }
 
         // Yahoo reports many London-listed shares in GBp (pence), not GBP.
@@ -139,6 +151,50 @@ struct MarketPriceService {
         guard fx.price > 0 else { throw PriceError.unsupportedCurrency(quote.currency) }
 
         return Price(gbp: quote.price * fx.price, sourceCurrency: quote.currency, sourceName: "Yahoo Finance", quoteTimestamp: quote.timestamp, marketStatus: quote.marketStatus)
+    }
+
+    private func fetchYahooQuoteByName(_ name: String) async throws -> (price: Double, currency: String, timestamp: Date, marketStatus: String) {
+        var components = URLComponents(string: "https://query1.finance.yahoo.com/v1/finance/search")
+        components?.queryItems = [
+            URLQueryItem(name: "q", value: name.trimmingCharacters(in: .whitespacesAndNewlines)),
+            URLQueryItem(name: "quotesCount", value: "10"),
+            URLQueryItem(name: "newsCount", value: "0")
+        ]
+        guard let url = components?.url else { throw PriceError.invalidSymbol }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.setValue("Mozilla/5.0 Portfolio-iOS/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let quotes = root["quotes"] as? [[String: Any]] else {
+            throw PriceError.noQuote
+        }
+
+        let candidates = quotes.filter { item in
+            let type = (item["quoteType"] as? String)?.uppercased() ?? ""
+            return (type == "EQUITY" || type == "ETF") && (item["symbol"] as? String) != nil
+        }
+        let normalizedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased().filter { $0.isLetter || $0.isNumber }
+        let ordered = candidates.sorted { lhs, rhs in
+            func score(_ item: [String: Any]) -> Int {
+                let names = [item["longname"] as? String, item["shortname"] as? String]
+                    .compactMap { $0 }
+                return names.contains {
+                    $0.lowercased().filter { $0.isLetter || $0.isNumber } == normalizedName
+                } ? 0 : 1
+            }
+            return score(lhs) < score(rhs)
+        }
+
+        for candidate in ordered.prefix(5) {
+            guard let candidateSymbol = candidate["symbol"] as? String else { continue }
+            if let quote = try? await fetchYahooQuote(symbol: candidateSymbol), quote.price > 0 {
+                return quote
+            }
+        }
+        throw PriceError.noQuote
     }
 
     // Vanguard's UK OEIC is not exchange-traded, so its published NAV is used
