@@ -7,6 +7,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Keep only the newest build for a branch. Rapid pushes replace pending
+# runs and cancel an older in-progress run instead of building every commit.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -25,14 +31,14 @@ jobs:
 
       - name: Build for physical iPhone
         run: |
-          xcodebuild \
-            -project Portfolio.xcodeproj \
-            -scheme Portfolio \
-            -sdk iphoneos \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build/DeviceDerivedData \
-            CODE_SIGNING_ALLOWED=NO \
+          xcodebuild \\
+            -project Portfolio.xcodeproj \\
+            -scheme Portfolio \\
+            -sdk iphoneos \\
+            -configuration Release \\
+            -destination 'generic/platform=iOS' \\
+            -derivedDataPath build/DeviceDerivedData \\
+            CODE_SIGNING_ALLOWED=NO \\
             build
 
       - name: Package unsigned IPA
