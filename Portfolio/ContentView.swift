@@ -735,7 +735,11 @@ struct ContentView: View {
                 .tint(selectedTab.accentColor)
                 .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    bottomNavigationBar
+                    VStack(spacing: 0) {
+                        bottomNavigationBar
+                        // Keep scrollable section content clear of the floating glass bar.
+                        Color.clear.frame(height: 20)
+                    }
                 }
             .overlay(alignment: .topLeading) {
                 if hiddenTabs.contains(selectedTab) && selectedTab != .pension && selectedTab != .financialIndependence {
@@ -1089,19 +1093,18 @@ private struct OverviewTabView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) { MoreMenuButton(hiddenTabs: hiddenTabs, onSelectTab: onSelectTab) }
                 ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        Task { await refreshAction() }
-                    } label: {
-                        if isRefreshing { ProgressView().controlSize(.small) }
-                        else { Image(systemName: "arrow.clockwise") }
+                    HStack(spacing: 8) {
+                        Button {
+                            Task { await refreshAction() }
+                        } label: {
+                            if isRefreshing { ProgressView().controlSize(.small) }
+                            else { Image(systemName: "arrow.clockwise") }
+                        }
+                        .disabled(isRefreshing)
+                        .accessibilityLabel("Refresh prices")
+                        PriceRefreshTimestamp()
+                            .fixedSize(horizontal: true, vertical: false)
                     }
-                    .disabled(isRefreshing)
-                    .accessibilityLabel("Refresh prices")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    PriceRefreshTimestamp()
-                        .fixedSize(horizontal: true, vertical: false)
-                        .layoutPriority(1)
                 }
             }
             .sheet(isPresented: $showingSettings) { SettingsView() }
@@ -2313,19 +2316,18 @@ private struct HoldingSectionView: View {
             .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        Task { await refreshAction() }
-                    } label: {
-                        if isRefreshing { ProgressView().controlSize(.small) }
-                        else { Image(systemName: "arrow.clockwise") }
+                    HStack(spacing: 8) {
+                        Button {
+                            Task { await refreshAction() }
+                        } label: {
+                            if isRefreshing { ProgressView().controlSize(.small) }
+                            else { Image(systemName: "arrow.clockwise") }
+                        }
+                        .disabled(isRefreshing)
+                        .accessibilityLabel("Refresh prices")
+                        PriceRefreshTimestamp()
+                            .fixedSize(horizontal: true, vertical: false)
                     }
-                    .disabled(isRefreshing)
-                    .accessibilityLabel("Refresh prices")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    PriceRefreshTimestamp()
-                        .fixedSize(horizontal: true, vertical: false)
-                        .layoutPriority(1)
                 }
                 if allowImport && !numbersHidden {
                     ToolbarItem(placement: .topBarLeading) {
@@ -2512,10 +2514,12 @@ private struct PriceFreshnessOverview: View {
         return "\(location) → \(holding.symbol.isEmpty ? holding.name : holding.symbol)"
     }
 
+    @ViewBuilder
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                Image(systemName: hasWarnings ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+        if hasWarnings {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle.fill")
                     .font(.title3).foregroundStyle(hasWarnings ? .orange : .green)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(hasWarnings ? "Price data needs attention" : "Price data looks current")
@@ -2568,8 +2572,9 @@ private struct PriceFreshnessOverview: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .portfolioGlass(cornerRadius: 16)
-        .onChange(of: failedHoldings.map { $0.lastRefreshAttemptAt }) { _, _ in
-            refreshErrorsDismissed = false
+            .onChange(of: failedHoldings.map { $0.lastRefreshAttemptAt }) { _, _ in
+                refreshErrorsDismissed = false
+            }
         }
     }
 }
