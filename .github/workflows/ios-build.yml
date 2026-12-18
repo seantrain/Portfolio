@@ -31,14 +31,14 @@ jobs:
 
       - name: Build for physical iPhone
         run: |
-          xcodebuild \\
-            -project Portfolio.xcodeproj \\
-            -scheme Portfolio \\
-            -sdk iphoneos \\
-            -configuration Release \\
-            -destination 'generic/platform=iOS' \\
-            -derivedDataPath build/DeviceDerivedData \\
-            CODE_SIGNING_ALLOWED=NO \\
+          xcodebuild \
+            -project Portfolio.xcodeproj \
+            -scheme Portfolio \
+            -sdk iphoneos \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DeviceDerivedData \
+            CODE_SIGNING_ALLOWED=NO \
             build
 
       - name: Package unsigned IPA
