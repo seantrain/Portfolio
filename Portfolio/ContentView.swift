@@ -2330,7 +2330,7 @@ private struct HoldingSectionView: View {
                     }
                 }
                 if allowImport && !numbersHidden {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: .topBarTrailing) {
                         Button { showingImport = true } label: { Image(systemName: "square.and.arrow.down") }
                             .accessibilityLabel("Import account data")
                     }
