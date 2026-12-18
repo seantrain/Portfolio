@@ -530,6 +530,7 @@ struct ContentView: View {
     @Query(sort: \PortfolioSnapshot.capturedAt) private var snapshots: [PortfolioSnapshot]
     @Environment(\.scenePhase) private var scenePhase
     @State private var isRefreshing = false
+    @AppStorage("portfolioLastPriceRefreshTimestamp") private var lastPriceRefreshTimestamp = 0.0
     @State private var selectedTab: PortfolioTab = .overview
     @State private var overflowReturnTab: PortfolioTab?
     @State private var isLocked = UserDefaults.standard.bool(forKey: "portfolioAppLockEnabled")
@@ -720,6 +721,7 @@ struct ContentView: View {
         }
         guard !eligible.isEmpty else {
             recordSnapshot()
+            lastPriceRefreshTimestamp = Date.now.timeIntervalSince1970
             return
         }
         isRefreshing = true
@@ -742,6 +744,7 @@ struct ContentView: View {
             }
         }
         recordSnapshot()
+        lastPriceRefreshTimestamp = Date.now.timeIntervalSince1970
     }
 
     @MainActor
@@ -922,14 +925,17 @@ private struct OverviewTabView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) { MoreMenuButton(hiddenTabs: hiddenTabs, onSelectTab: onSelectTab) }
                 ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        Task { await refreshAction() }
-                    } label: {
-                        if isRefreshing { ProgressView().controlSize(.small) }
-                        else { Image(systemName: "arrow.clockwise") }
+                    HStack(spacing: 8) {
+                        Button {
+                            Task { await refreshAction() }
+                        } label: {
+                            if isRefreshing { ProgressView().controlSize(.small) }
+                            else { Image(systemName: "arrow.clockwise") }
+                        }
+                        .disabled(isRefreshing)
+                        .accessibilityLabel("Refresh prices")
+                        PriceRefreshTimestamp()
                     }
-                    .disabled(isRefreshing)
-                    .accessibilityLabel("Refresh prices")
                 }
             }
             .sheet(isPresented: $showingSettings) { SettingsView() }
@@ -2034,9 +2040,30 @@ private struct BrokerageFolderView: View {
 }
 
 
+private struct PriceRefreshTimestamp: View {
+    @AppStorage("portfolioLastPriceRefreshTimestamp") private var timestamp = 0.0
+
+    var body: some View {
+        if timestamp > 0 {
+            Text("Updated \\(Date(timeIntervalSince1970: timestamp).formatted(date: .omitted, time: .shortened))")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .accessibilityLabel("Last price refresh at \\(Date(timeIntervalSince1970: timestamp).formatted(date: .long, time: .shortened))")
+        } else {
+            Text("Not refreshed")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+}
+
 private struct PriceFreshnessOverview: View {
     let holdings: [Holding]
     @State private var showingRefreshErrors = false
+    @State private var refreshErrorsDismissed = false
 
     private var marketHoldings: [Holding] {
         holdings.filter {
@@ -2086,27 +2113,38 @@ private struct PriceFreshnessOverview: View {
                 Spacer(minLength: 0)
             }
 
-            if !failedHoldings.isEmpty {
-                DisclosureGroup(isExpanded: $showingRefreshErrors) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(failedHoldings) { holding in
-                            HStack(alignment: .top, spacing: 8) {
-                                Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(refreshLocation(for: holding)).font(.subheadline.weight(.medium))
-                                    Text(holding.lastRefreshError ?? "Price refresh failed")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                        .fixedSize(horizontal: false, vertical: true)
+            if !failedHoldings.isEmpty && !refreshErrorsDismissed {
+                HStack(alignment: .top, spacing: 8) {
+                    DisclosureGroup(isExpanded: $showingRefreshErrors) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(failedHoldings) { holding in
+                                HStack(alignment: .top, spacing: 8) {
+                                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(refreshLocation(for: holding)).font(.subheadline.weight(.medium))
+                                        Text(holding.lastRefreshError ?? "Price refresh failed")
+                                            .font(.caption).foregroundStyle(.secondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
                                 }
                             }
                         }
+                        .padding(.top, 8)
+                    } label: {
+                        Label("Stocks with refresh errors (\(failedHoldings.count))", systemImage: "list.bullet")
+                            .font(.caption.weight(.semibold))
                     }
-                    .padding(.top, 8)
-                } label: {
-                    Label("Stocks with refresh errors (\(failedHoldings.count))", systemImage: "list.bullet")
-                        .font(.caption.weight(.semibold))
+                    .tint(.secondary)
+                    Button {
+                        refreshErrorsDismissed = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss refresh errors")
                 }
-                .tint(.secondary)
             }
         }
         .padding(14)
