@@ -728,7 +728,7 @@ struct ContentView: View {
         for holding in eligible {
             holding.lastRefreshAttemptAt = .now
             do {
-                let quote = try await service.priceInGBP(for: holding.symbol)
+                let quote = try await service.priceInGBP(for: holding.symbol, name: holding.name)
                 holding.currentPrice = quote.gbp
                 holding.currency = "GBP"
                 holding.updatedAt = .now
