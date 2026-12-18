@@ -746,13 +746,12 @@ struct ContentView: View {
             tabContent(for: selectedTab)
                 .environment(\.portfolioSectionAccent, selectedTab.accentColor)
                 .tint(selectedTab.accentColor)
+                // Extend the scrollable content's bottom safe area, not the navigation bar.
+                // This lets the final item scroll clear of the bar while the bar stays pinned
+                // to the bottom edge of the screen.
+                .safeAreaPadding(.bottom, 104)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    VStack(spacing: 0) {
-                        bottomNavigationBar
-                        // Reserve enough trailing scroll space for the final card or list row
-                        // to move fully above the floating glass navigation bar.
-                        Color.clear.frame(height: 104)
-                    }
+                    bottomNavigationBar
                 }
             .overlay(alignment: .topLeading) {
                 if hiddenTabs.contains(selectedTab) && selectedTab != .pension && selectedTab != .financialIndependence {
