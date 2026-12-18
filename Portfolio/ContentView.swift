@@ -822,11 +822,9 @@ struct ContentView: View {
         .padding(.horizontal, 13)
         .padding(.top, 7)
         .padding(.bottom, 6)
-        .background {
-            Rectangle()
-                .fill(Color.black.opacity(0.72))
-                .ignoresSafeArea(edges: .bottom)
-        }
+        // Let the Liquid Glass material reveal the content behind the navigation.
+        // Avoid an opaque safe-area fill, which would defeat the translucent effect.
+        .background(.clear)
         .animation(.spring(response: 0.34, dampingFraction: 0.78), value: selectedTab)
     }
 
