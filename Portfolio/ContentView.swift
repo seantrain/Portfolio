@@ -1900,14 +1900,17 @@ private struct HoldingSectionView: View {
             .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        Task { await refreshAction() }
-                    } label: {
-                        if isRefreshing { ProgressView().controlSize(.small) }
-                        else { Image(systemName: "arrow.clockwise") }
+                    HStack(spacing: 8) {
+                        Button {
+                            Task { await refreshAction() }
+                        } label: {
+                            if isRefreshing { ProgressView().controlSize(.small) }
+                            else { Image(systemName: "arrow.clockwise") }
+                        }
+                        .disabled(isRefreshing)
+                        .accessibilityLabel("Refresh prices")
+                        PriceRefreshTimestamp()
                     }
-                    .disabled(isRefreshing)
-                    .accessibilityLabel("Refresh prices")
                 }
                 if allowImport && !numbersHidden {
                     ToolbarItem(placement: .topBarLeading) {
@@ -2150,6 +2153,9 @@ private struct PriceFreshnessOverview: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .portfolioGlass(cornerRadius: 16)
+        .onChange(of: failedHoldings.map { $0.lastRefreshAttemptAt }) { _, _ in
+            refreshErrorsDismissed = false
+        }
     }
 }
 
