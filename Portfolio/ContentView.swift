@@ -1510,7 +1510,7 @@ private struct FinancialIndependenceView: View {
         .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
     }
 
-    private func fiSlider(title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, format: String, currency: Bool = false) -> some View {
+    private func fiSlider(title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, format: String = "%.0f", currency: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text(title).font(.subheadline).foregroundStyle(.secondary)
