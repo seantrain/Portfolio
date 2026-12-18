@@ -5,6 +5,8 @@ struct MarketPriceService {
         let gbp: Double
         let sourceCurrency: String
         let sourceName: String
+        let quoteTimestamp: Date?
+        let marketStatus: String
     }
 
     enum PriceError: LocalizedError {
@@ -114,7 +116,7 @@ struct MarketPriceService {
 
         if Self.isVanguardGlobalAllCap(cleaned) {
             let nav = try await fetchVanguardGlobalAllCapNAV()
-            return Price(gbp: nav, sourceCurrency: "GBP", sourceName: "Vanguard daily NAV")
+            return Price(gbp: nav, sourceCurrency: "GBP", sourceName: "Vanguard daily NAV", quoteTimestamp: nil, marketStatus: "Daily NAV")
         }
 
         // Trading 212's instrument identifier for the GBP Vanguard S&P 500
@@ -126,17 +128,17 @@ struct MarketPriceService {
         // Yahoo reports many London-listed shares in GBp (pence), not GBP.
         // Treating GBp as GBP overstates the holding value by 100x.
         if quote.currency == "GBp" || quote.currency.uppercased() == "GBX" {
-            return Price(gbp: quote.price / 100, sourceCurrency: "GBP", sourceName: "Yahoo Finance")
+            return Price(gbp: quote.price / 100, sourceCurrency: "GBP", sourceName: "Yahoo Finance", quoteTimestamp: quote.timestamp, marketStatus: quote.marketStatus)
         }
         if quote.currency.uppercased() == "GBP" {
-            return Price(gbp: quote.price, sourceCurrency: "GBP", sourceName: "Yahoo Finance")
+            return Price(gbp: quote.price, sourceCurrency: "GBP", sourceName: "Yahoo Finance", quoteTimestamp: quote.timestamp, marketStatus: quote.marketStatus)
         }
 
         let fxSymbol = quote.currency.uppercased() + "GBP=X"
         let fx = try await fetchYahooQuote(symbol: fxSymbol)
         guard fx.price > 0 else { throw PriceError.unsupportedCurrency(quote.currency) }
 
-        return Price(gbp: quote.price * fx.price, sourceCurrency: quote.currency, sourceName: "Yahoo Finance")
+        return Price(gbp: quote.price * fx.price, sourceCurrency: quote.currency, sourceName: "Yahoo Finance", quoteTimestamp: quote.timestamp, marketStatus: quote.marketStatus)
     }
 
     // Vanguard's UK OEIC is not exchange-traded, so its published NAV is used
@@ -191,7 +193,7 @@ struct MarketPriceService {
         return nav
     }
 
-    private func fetchYahooQuote(symbol: String) async throws -> (price: Double, currency: String) {
+    private func fetchYahooQuote(symbol: String) async throws -> (price: Double, currency: String, timestamp: Date, marketStatus: String) {
         var components = URLComponents(string: "https://query1.finance.yahoo.com/v8/finance/chart/\(symbol.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? symbol)")
         components?.queryItems = [
             URLQueryItem(name: "range", value: "1d"),
@@ -319,6 +321,7 @@ struct MarketPriceService {
         guard let latest = selectedCandidates.max(by: { $0.time < $1.time }) else {
             throw PriceError.noQuote
         }
-        return (latest.price, currency)
+        let marketStatus = regularSessionIsOpen ? "Market open" : "Market closed"
+        return (latest.price, currency, Date(timeIntervalSince1970: latest.time), marketStatus)
     }
 }
