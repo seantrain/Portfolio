@@ -121,9 +121,14 @@ struct MarketPriceService {
             return Price(gbp: nav, sourceCurrency: "GBP", sourceName: "Vanguard daily NAV", quoteTimestamp: nil, marketStatus: "Daily NAV")
         }
 
-        // Trading 212's instrument identifier for the GBP Vanguard S&P 500
-        // UCITS ETF is VUAGI_EQ. Yahoo Finance lists the same LSE line as VUAG.L.
-        let yahooSymbol = cleaned.uppercased() == "VUAGI_EQ" ? "VUAG.L" : cleaned
+        // Trading 212 may export the same Vanguard S&P 500 LSE holding
+        // with either VUAGI_EQ or VUAGL_EQ (the final character is easily
+        // confused between an uppercase "I" and lowercase "l"). Yahoo Finance
+        // uses VUAG.L for this listing.
+        let normalizedSymbol = cleaned.uppercased()
+        let yahooSymbol = ["VUAGI_EQ", "VUAGL_EQ"].contains(normalizedSymbol)
+            ? "VUAG.L"
+            : cleaned
         let quote: (price: Double, currency: String, timestamp: Date, marketStatus: String)
         do {
             // Always prefer the explicit ticker. A company-name lookup is only
