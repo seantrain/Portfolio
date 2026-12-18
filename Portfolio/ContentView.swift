@@ -39,7 +39,11 @@ private enum PortfolioDesign {
     static let surface = Color.white.opacity(0.045)
     static let elevatedSurface = Color.white.opacity(0.065)
     static let outline = Color.white.opacity(0.12)
-    static let gold = Color(red: 0.94, green: 0.76, blue: 0.40)
+    static let gold = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .light
+            ? UIColor(red: 0.62, green: 0.40, blue: 0.12, alpha: 1)
+            : UIColor(red: 0.94, green: 0.76, blue: 0.40, alpha: 1)
+    })
 }
 
 private struct PortfolioAtmosphere: View {
@@ -192,7 +196,7 @@ private enum PortfolioTab: String, CaseIterable, Identifiable {
     static let defaultOrder = ["Overview", "Stocks", "ISAs", "Cash", "Crypto", "Property"]
     var accentColor: Color {
         switch self {
-        case .overview, .property: return Color(red: 0.94, green: 0.76, blue: 0.40)
+        case .overview, .property: return PortfolioDesign.gold
         case .stocks: return Color(red: 0.30, green: 0.72, blue: 0.95)
         case .stocksISA: return Color(red: 0.12, green: 0.94, blue: 0.48)
         case .cash: return Color(red: 0.12, green: 0.94, blue: 0.48)
