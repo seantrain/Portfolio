@@ -290,27 +290,105 @@ private struct PortfolioHistorySeries: Identifiable {
     let points: [PortfolioHistoryPoint]
     var id: String { name }
 }
+private enum PortfolioBenchmark: String, CaseIterable, Identifiable, Hashable {
+    case sp500 = "S&P 500"
+    case ftseAllWorld = "FTSE All-World"
+    case nasdaq100 = "Nasdaq-100"
+
+    var id: String { rawValue }
+    var symbol: String {
+        switch self {
+        case .sp500: return "VUAG.L"
+        case .ftseAllWorld: return "VWRP.L"
+        case .nasdaq100: return "EQQQ.L"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .sp500: return Color(red: 0.25, green: 0.72, blue: 1.0)
+        case .ftseAllWorld: return Color(red: 0.95, green: 0.68, blue: 0.28)
+        case .nasdaq100: return Color(red: 0.78, green: 0.48, blue: 0.95)
+        }
+    }
+}
+
+private struct PortfolioBenchmarkService {
+    static func history(for benchmark: PortfolioBenchmark, from start: Date, to end: Date) async throws -> [PortfolioHistoryPoint] {
+        let interval = end.timeIntervalSince(start)
+        let intervalName = interval <= 2 * 24 * 60 * 60 ? "5m" : (interval <= 8 * 24 * 60 * 60 ? "30m" : "1d")
+        var components = URLComponents(string: "https://query1.finance.yahoo.com/v8/finance/chart/\\(benchmark.symbol)")
+        components?.queryItems = [
+            URLQueryItem(name: "period1", value: String(Int(start.timeIntervalSince1970))),
+            URLQueryItem(name: "period2", value: String(Int(end.timeIntervalSince1970))),
+            URLQueryItem(name: "interval", value: intervalName),
+            URLQueryItem(name: "events", value: "div,splits")
+        ]
+        guard let url = components?.url else { throw URLError(.badURL) }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
+        request.setValue("Mozilla/5.0 Portfolio-iOS/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let chart = root["chart"] as? [String: Any],
+              let result = (chart["result"] as? [[String: Any]])?.first,
+              let timestamps = result["timestamp"] as? [NSNumber],
+              let indicators = result["indicators"] as? [String: Any] else {
+            throw URLError(.cannotParseResponse)
+        }
+
+        let adjusted = (indicators["adjclose"] as? [[String: Any]])?.first?["adjclose"] as? [Any]
+        let closes = (indicators["quote"] as? [[String: Any]])?.first?["close"] as? [Any]
+        let prices = adjusted ?? closes
+        guard let prices else { throw URLError(.cannotParseResponse) }
+
+        return timestamps.indices.compactMap { index in
+            guard index < prices.count,
+                  let price = prices[index] as? NSNumber,
+                  price.doubleValue > 0 else { return nil }
+            return PortfolioHistoryPoint(date: Date(timeIntervalSince1970: timestamps[index].doubleValue),
+                                         value: price.doubleValue)
+        }.sorted { $0.date < $1.date }
+    }
+}
+
 private struct PortfolioHistoryChart: View {
-    @Environment(\.portfolioNumbersHidden) private var numbersHidden
-    @Environment(\.portfolioSectionAccent) private var sectionAccent
+    @Environment(\\.portfolioNumbersHidden) private var numbersHidden
+    @Environment(\\.portfolioSectionAccent) private var sectionAccent
     let title: String
     let points: [PortfolioHistoryPoint]
+    var benchmarksEnabled: Bool = false
     @State private var selectedRange: HistoryRange = .all
     @State private var selectedDate: Date?
+    @State private var enabledBenchmarks: Set<PortfolioBenchmark> = []
+    @State private var benchmarkSeries: [PortfolioBenchmark: [PortfolioHistoryPoint]] = [:]
+    @State private var isLoadingBenchmarks = false
+    @State private var benchmarkError: String?
+
     private var visiblePoints: [PortfolioHistoryPoint] {
         guard let start = selectedRange.startDate(from: .now) else { return points }
         return points.filter { $0.date >= start }
+    }
+    private var visibleBenchmarks: [(benchmark: PortfolioBenchmark, points: [PortfolioHistoryPoint])] {
+        PortfolioBenchmark.allCases.compactMap { benchmark in
+            guard enabledBenchmarks.contains(benchmark), let values = benchmarkSeries[benchmark], !values.isEmpty else { return nil }
+            return (benchmark, values)
+        }
     }
     private var selectedPoint: PortfolioHistoryPoint? {
         guard let selectedDate else { return nil }
         return visiblePoints.min { abs($0.date.timeIntervalSince(selectedDate)) < abs($1.date.timeIntervalSince(selectedDate)) }
     }
     private var yDomain: ClosedRange<Double> {
-        let values = visiblePoints.map(\.value)
+        let values = visiblePoints.map(\\.value) + visibleBenchmarks.flatMap { $0.points.map(\\.value) }
         guard let minimum = values.min(), let maximum = values.max() else { return 0...1 }
         let padding = max(max((maximum - minimum) * 0.12, abs(maximum) * 0.001), 1)
         return (minimum - padding)...(maximum + padding)
     }
+    private var benchmarkRequestKey: String {
+        selectedRange.rawValue + "|" + enabledBenchmarks.map(\\.rawValue).sorted().joined(separator: ",")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.title3.bold())
@@ -326,6 +404,36 @@ private struct PortfolioHistoryChart: View {
                                 .foregroundStyle(selectedRange == range ? Color.white : Color.primary)
                                 .background(selectedRange == range ? sectionAccent : Color.white.opacity(0.08), in: Capsule())
                         }.buttonStyle(.plain)
+                    }
+                }
+            }
+            if benchmarksEnabled {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 7) {
+                        ForEach(PortfolioBenchmark.allCases) { benchmark in
+                            let isSelected = enabledBenchmarks.contains(benchmark)
+                            Button {
+                                if isSelected { enabledBenchmarks.remove(benchmark) }
+                                else { enabledBenchmarks.insert(benchmark) }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Circle().fill(isSelected ? benchmark.color : Color.secondary.opacity(0.45)).frame(width: 7, height: 7)
+                                    Text(benchmark == .nasdaq100 ? "Nasdaq" : (benchmark == .ftseAllWorld ? "FTSE All-World" : "S&P 500"))
+                                        .font(.caption2.weight(.semibold))
+                                }
+                                .padding(.horizontal, 9).padding(.vertical, 7)
+                                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                                .background(isSelected ? benchmark.color.opacity(0.14) : Color.white.opacity(0.055), in: Capsule())
+                                .overlay(Capsule().stroke(isSelected ? benchmark.color.opacity(0.5) : Color.clear, lineWidth: 1))
+                            }.buttonStyle(.plain)
+                        }
+                        if isLoadingBenchmarks { ProgressView().controlSize(.mini) }
+                    }
+                    if let benchmarkError {
+                        Text(benchmarkError).font(.caption2).foregroundStyle(.secondary)
+                    } else if !enabledBenchmarks.isEmpty {
+                        Text("Benchmarks are rebased to the portfolio value at the start of this period.")
+                            .font(.caption2).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -345,8 +453,15 @@ private struct PortfolioHistoryChart: View {
                     ForEach(visiblePoints) { point in
                         AreaMark(x: .value("Date", point.date), yStart: .value("Chart baseline", yDomain.lowerBound), yEnd: .value("Value", point.value))
                             .foregroundStyle(sectionAccent.opacity(0.13))
-                        LineMark(x: .value("Date", point.date), y: .value("Value", point.value))
+                        LineMark(x: .value("Date", point.date), y: .value("Value", point.value), series: .value("Series", "Portfolio"))
                             .foregroundStyle(sectionAccent).lineStyle(StrokeStyle(lineWidth: 2.5))
+                    }
+                    ForEach(visibleBenchmarks, id: \\.benchmark) { series in
+                        ForEach(series.points) { point in
+                            LineMark(x: .value("Date", point.date), y: .value("Value", point.value), series: .value("Series", series.benchmark.rawValue))
+                                .foregroundStyle(series.benchmark.color)
+                                .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 3]))
+                        }
                     }
                     if let selectedDate {
                         RuleMark(x: .value("Selected date", selectedDate)).foregroundStyle(Color.secondary.opacity(0.65))
@@ -376,6 +491,42 @@ private struct PortfolioHistoryChart: View {
         }
         .padding(17)
         .portfolioGlass(cornerRadius: 22)
+        .task(id: benchmarkRequestKey) { await loadBenchmarks() }
+    }
+
+    @MainActor
+    private func loadBenchmarks() async {
+        guard benchmarksEnabled, !enabledBenchmarks.isEmpty else {
+            isLoadingBenchmarks = false
+            benchmarkError = nil
+            return
+        }
+        guard let firstPortfolioPoint = visiblePoints.first, visiblePoints.count > 1 else {
+            benchmarkError = "Add more portfolio snapshots to compare benchmark performance."
+            return
+        }
+        let start = firstPortfolioPoint.date
+        let end = max(visiblePoints.last?.date ?? .now, Date.now)
+        isLoadingBenchmarks = true
+        benchmarkError = nil
+        defer { isLoadingBenchmarks = false }
+
+        for benchmark in PortfolioBenchmark.allCases where enabledBenchmarks.contains(benchmark) {
+            do {
+                let rawPoints = try await PortfolioBenchmarkService.history(for: benchmark, from: start, to: end)
+                guard let firstPrice = rawPoints.first?.value, firstPrice > 0 else {
+                    benchmarkSeries[benchmark] = nil
+                    continue
+                }
+                let baselineValue = firstPortfolioPoint.value
+                benchmarkSeries[benchmark] = rawPoints.map {
+                    PortfolioHistoryPoint(date: $0.date, value: baselineValue * ($0.value / firstPrice))
+                }
+            } catch {
+                benchmarkSeries[benchmark] = nil
+                benchmarkError = "Some benchmark data could not be loaded. Tap the benchmark again to retry."
+            }
+        }
     }
 }
 
@@ -1843,7 +1994,7 @@ private struct HoldingSectionView: View {
                     }.padding(.vertical, 6)
                 }
                 Section {
-                    PortfolioHistoryChart(title: "\(title) value over time", points: historyPoints)
+                    PortfolioHistoryChart(title: "\(title) value over time", points: historyPoints, benchmarksEnabled: true)
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 }
