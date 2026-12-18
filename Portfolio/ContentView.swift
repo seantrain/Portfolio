@@ -512,7 +512,7 @@ private struct PortfolioHistoryChart: View {
             return
         }
         let start = firstPortfolioPoint.date
-        let end = max(visiblePoints.last?.date ?? .now, Date.now)
+        let end = visiblePoints.last?.date ?? Date.now
         isLoadingBenchmarks = true
         benchmarkError = nil
         defer { isLoadingBenchmarks = false }
