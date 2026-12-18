@@ -738,7 +738,7 @@ struct ContentView: View {
                 bottomNavigationBar
             }
             .overlay(alignment: .topLeading) {
-                if hiddenTabs.contains(selectedTab) && selectedTab != .pension {
+                if hiddenTabs.contains(selectedTab) && selectedTab != .pension && selectedTab != .financialIndependence {
                     Button {
                         selectTab(overflowReturnTab ?? .overview)
                     } label: {
@@ -858,7 +858,7 @@ struct ContentView: View {
                            onBack: { selectTab(overflowReturnTab ?? .overview) })
         case .financialIndependence:
             FinancialIndependenceView(
-                accessibleAssets: holdings.reduce(0) { $0 + ($1.assetType == "Crypto" || !["Stocks ISA", "Lifetime ISA"].contains($1.accountType ?? "") ? $1.marketValue : 0) } + activeCashAccounts.filter { !["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance } + activeCashAccounts.filter { ["Cash ISA", "Lifetime ISA"].contains($0.accountType) }.reduce(0) { $0 + $1.netBalance },
+                accessibleAssets: holdings.filter { $0.assetType == "Crypto" || !["Stocks ISA", "Lifetime ISA"].contains($0.accountType ?? "") }.reduce(0) { $0 + $1.marketValue } + activeCashAccounts.reduce(0) { $0 + $1.netBalance },
                 pensionAssets: pensionValue,
                 onBack: { selectTab(overflowReturnTab ?? .overview) }
             )
@@ -1296,7 +1296,7 @@ private struct OverviewTabView: View {
 
 
 private struct FinancialIndependenceView: View {
-    @Environment(\\.portfolioNumbersHidden) private var numbersHidden
+    @Environment(\.portfolioNumbersHidden) private var numbersHidden
     let accessibleAssets: Double
     let pensionAssets: Double
     let onBack: () -> Void
@@ -1458,7 +1458,7 @@ private struct FinancialIndependenceView: View {
 
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Scenario comparison").font(.title3.bold())
-                        ForEach([35, 40, 45], id: \\.self) { age in
+                        ForEach([35, 40, 45], id: \.self) { age in
                             let years = max(0, age - Int(currentAge))
                             let accessible = projected(accessibleAssets, contribution: annualContribution, years: years)
                             let pension = projected(pensionAssets, contribution: annualPensionContribution, years: years)
@@ -1467,7 +1467,10 @@ private struct FinancialIndependenceView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     PrivacyText(value: accessible.formatted(.currency(code: "GBP").precision(.fractionLength(0))))
                                         .font(.subheadline.weight(.semibold)).monospacedDigit()
-                                    Text("Accessible · Pension \(pension.formatted(.currency(code: "GBP").precision(.fractionLength(0))))")
+                                    HStack(spacing: 3) {
+                                        Text("Accessible · Pension")
+                                        PrivacyText(value: pension.formatted(.currency(code: "GBP").precision(.fractionLength(0))))
+                                    }.font(.caption2).foregroundStyle(.secondary)
                                         .font(.caption2).foregroundStyle(.secondary)
                                 }
                                 Spacer()
