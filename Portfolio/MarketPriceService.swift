@@ -196,13 +196,17 @@ struct MarketPriceService {
         components?.queryItems = [
             URLQueryItem(name: "range", value: "1d"),
             URLQueryItem(name: "interval", value: "1m"),
-            URLQueryItem(name: "includePrePost", value: "true")
+            URLQueryItem(name: "includePrePost", value: "true"),
+            // A unique query value prevents an intermediary cache from serving
+            // an older chart response when the app explicitly refreshes prices.
+            URLQueryItem(name: "_", value: String(Int(Date().timeIntervalSince1970)))
         ]
         guard let url = components?.url else { throw PriceError.invalidSymbol }
 
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
-        request.setValue("Portfolio-iOS/1.0", forHTTPHeaderField: "User-Agent")
-        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        request.setValue("Mozilla/5.0 Portfolio-iOS/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("no-cache, no-store, max-age=0", forHTTPHeaderField: "Cache-Control")
+        request.setValue("no-cache", forHTTPHeaderField: "Pragma")
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw PriceError.noQuote
@@ -300,11 +304,11 @@ struct MarketPriceService {
                 // Yahoo reports a later or stale extended-hours timestamp.
                 selectedCandidates = regularCandidates
             } else {
-                // When closed, prefer the latest available pre/post-market
-                // trade; retain the last regular close if extended data is absent.
-                selectedCandidates = extendedCandidates.isEmpty
-                    ? regularCandidates
-                    : extendedCandidates
+                // When closed, compare regular and extended-hours candidates
+                // together. An extended-hours quote can be older than today's
+                // regular close, so preferring that category unconditionally
+                // can leave the app displaying a stale price.
+                selectedCandidates = regularCandidates + extendedCandidates
             }
         } else {
             // Compatibility fallback for symbols for which Yahoo omits the
