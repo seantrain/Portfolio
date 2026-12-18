@@ -321,7 +321,14 @@ struct MarketPriceService {
         guard let latest = selectedCandidates.max(by: { $0.time < $1.time }) else {
             throw PriceError.noQuote
         }
-        let marketStatus = regularSessionIsOpen ? "Market open" : "Market closed"
+        let marketStatus: String
+        if regularSessionIsOpen {
+            marketStatus = "Market open"
+        } else if prePeriod?.contains(latest.time) == true || postPeriod?.contains(latest.time) == true {
+            marketStatus = "Extended hours"
+        } else {
+            marketStatus = "Market closed"
+        }
         return (latest.price, currency, Date(timeIntervalSince1970: latest.time), marketStatus)
     }
 }
