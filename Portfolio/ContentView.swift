@@ -904,6 +904,7 @@ private struct OverviewTabView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    if !holdings.isEmpty { PriceFreshnessOverview(holdings: holdings) }
                     ForEach(orderedOverviewSections, id: \.self) { section in
                         overviewSection(section)
                     }
@@ -2033,19 +2034,42 @@ private struct BrokerageFolderView: View {
 }
 
 
+private struct PriceFreshnessOverview: View {
+    let holdings: [Holding]
+    private var marketHoldings: [Holding] { holdings.filter { !$0.isManualValuation } }
+    private var staleCount: Int { marketHoldings.filter(\.isQuoteStale).count }
+    private var failedCount: Int { marketHoldings.filter { $0.lastRefreshError != nil }.count }
+    private var awaitingCount: Int { marketHoldings.filter { $0.freshnessReferenceDate == nil && $0.lastRefreshError == nil }.count }
+    private var hasWarnings: Bool { staleCount > 0 || failedCount > 0 || awaitingCount > 0 }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: hasWarnings ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                .font(.title3).foregroundStyle(hasWarnings ? .orange : .green)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(hasWarnings ? "Price data needs attention" : "Price data looks current")
+                    .font(.subheadline.weight(.semibold))
+                Text([
+                    staleCount > 0 ? "\(staleCount) stale" : nil,
+                    failedCount > 0 ? "\(failedCount) refresh failed" : nil,
+                    awaitingCount > 0 ? "\(awaitingCount) awaiting first quote" : nil,
+                    marketHoldings.isEmpty ? "Manual valuations only" : nil
+                ].compactMap { $0 }.joined(separator: " · "))
+                .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .portfolioGlass(cornerRadius: 16)
+    }
+}
+
 private struct HoldingFreshnessLabel: View {
     let holding: Holding
-    private var isManual: Bool { holding.manualValue != nil || (holding.assetType == "Managed funds" && holding.symbol.isEmpty) }
-    private var referenceDate: Date? { holding.quoteTimestamp ?? holding.quoteRetrievedAt }
-    private var staleAfter: TimeInterval {
-        if holding.assetType == "Crypto" { return 2 * 60 * 60 }
-        if holding.quoteSource?.contains("Daily NAV") == true { return 4 * 24 * 60 * 60 }
-        return 3 * 24 * 60 * 60
-    }
-    private var isStale: Bool {
-        guard let referenceDate else { return holding.lastRefreshError != nil }
-        return Date.now.timeIntervalSince(referenceDate) > staleAfter
-    }
+    private var isManual: Bool { holding.isManualValuation }
+    private var referenceDate: Date? { holding.freshnessReferenceDate }
+    private var isStale: Bool { holding.isQuoteStale }
     private var statusText: String {
         if isManual { return "Manual valuation" }
         if holding.lastRefreshError != nil && referenceDate == nil { return "Price unavailable" }
