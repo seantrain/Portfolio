@@ -1003,13 +1003,26 @@ struct ContentView: View {
 private struct MoreMenuButton: View {
     let hiddenTabs: [PortfolioTab]
     let onSelectTab: (PortfolioTab) -> Void
+    let onShowSettings: () -> Void
+    let showsSettings: Bool
+
     var body: some View {
         Menu {
-            ForEach(hiddenTabs) { tab in Button { onSelectTab(tab) } label: { Label(tab.rawValue, systemImage: tab.symbol) } }
+            ForEach(hiddenTabs) { tab in
+                Button { onSelectTab(tab) } label: {
+                    Label(tab.rawValue, systemImage: tab.symbol)
+                }
+            }
+            if showsSettings {
+                if !hiddenTabs.isEmpty { Divider() }
+                Button(action: onShowSettings) {
+                    Label("Settings", systemImage: "gearshape")
+                }
+            }
         } label: {
             Image(systemName: "ellipsis.circle")
         }
-        .accessibilityLabel("More sections")
+        .accessibilityLabel("More sections and settings")
     }
 }
 
@@ -1085,13 +1098,14 @@ private struct OverviewTabView: View {
             .background(PortfolioDesign.background)
             .navigationTitle("Overview")
             .toolbar {
-                if !isNumbersHidden {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { showingSettings = true } label: { Image(systemName: "gearshape") }
-                            .accessibilityLabel("Settings")
-                    }
+                ToolbarItem(placement: .topBarTrailing) {
+                    MoreMenuButton(
+                        hiddenTabs: hiddenTabs,
+                        onSelectTab: onSelectTab,
+                        onShowSettings: { showingSettings = true },
+                        showsSettings: !isNumbersHidden
+                    )
                 }
-                ToolbarItem(placement: .topBarTrailing) { MoreMenuButton(hiddenTabs: hiddenTabs, onSelectTab: onSelectTab) }
                 ToolbarItem(placement: .topBarLeading) {
                     HStack(spacing: 8) {
                         Button {
@@ -1102,8 +1116,6 @@ private struct OverviewTabView: View {
                         }
                         .disabled(isRefreshing)
                         .accessibilityLabel("Refresh prices")
-                        PriceRefreshTimestamp()
-                            .fixedSize(horizontal: true, vertical: false)
                     }
                 }
             }
@@ -1153,6 +1165,27 @@ private struct OverviewTabView: View {
                 }
                 Text("Your complete portfolio across investments, savings, property and pension.")
                     .font(.caption).foregroundStyle(.secondary)
+                Button {
+                    onSelectTab(.financialIndependence)
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "target").font(.system(size: 17, weight: .semibold))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Financial Independence").font(.subheadline.weight(.semibold))
+                            Text("Plan your path to financial freedom").font(.caption2).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "arrow.up.right").font(.caption.weight(.bold))
+                    }
+                    .foregroundStyle(PortfolioDesign.gold)
+                    .padding(13)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(PortfolioDesign.gold.opacity(0.09), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(PortfolioDesign.gold.opacity(0.22), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the Financial Independence dashboard and scenario simulator")
+
             }
             .padding(22).frame(maxWidth: .infinity, alignment: .leading)
             .portfolioGlass(cornerRadius: 25)
@@ -1182,26 +1215,6 @@ private struct OverviewTabView: View {
                     Rectangle().fill(PortfolioDesign.outline).frame(width: 1, height: 34).padding(.horizontal, 14)
                     metricCell(title: "CASH & SAVINGS", value: cash, icon: "banknote")
                 }
-                Button {
-                    onSelectTab(.financialIndependence)
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "target").font(.system(size: 17, weight: .semibold))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Financial Independence").font(.subheadline.weight(.semibold))
-                            Text("Plan your path to financial freedom").font(.caption2).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "arrow.up.right").font(.caption.weight(.bold))
-                    }
-                    .foregroundStyle(PortfolioDesign.gold)
-                    .padding(13)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(PortfolioDesign.gold.opacity(0.09), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(PortfolioDesign.gold.opacity(0.22), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens the Financial Independence dashboard and scenario simulator")
             }
             .padding(19).frame(maxWidth: .infinity, alignment: .leading)
             .portfolioGlass(cornerRadius: 22)
@@ -2325,8 +2338,6 @@ private struct HoldingSectionView: View {
                         }
                         .disabled(isRefreshing)
                         .accessibilityLabel("Refresh prices")
-                        PriceRefreshTimestamp()
-                            .fixedSize(horizontal: true, vertical: false)
                     }
                 }
                 if allowImport && !numbersHidden {
