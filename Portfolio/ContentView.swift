@@ -746,10 +746,10 @@ struct ContentView: View {
             tabContent(for: selectedTab)
                 .environment(\.portfolioSectionAccent, selectedTab.accentColor)
                 .tint(selectedTab.accentColor)
-                // Extend the scrollable content's bottom safe area, not the navigation bar.
-                // This lets the final item scroll clear of the bar while the bar stays pinned
-                // to the bottom edge of the screen.
-                .safeAreaPadding(.bottom, 104)
+                // Add a real trailing margin to every descendant ScrollView/List's
+                // scrollable content. Safe-area padding alone does not move the final row
+                // far enough above this floating bar on all section layouts.
+                .contentMargins(.bottom, 120, for: .scrollContent)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     bottomNavigationBar
                 }
