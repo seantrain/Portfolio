@@ -2520,58 +2520,62 @@ private struct PriceFreshnessOverview: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.title3).foregroundStyle(hasWarnings ? .orange : .green)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(hasWarnings ? "Price data needs attention" : "Price data looks current")
-                        .font(.subheadline.weight(.semibold))
-                    Text([
-                        staleCount > 0 ? "\(staleCount) stale" : nil,
-                        failedCount > 0 ? "\(failedCount) refresh failed" : nil,
-                        awaitingCount > 0 ? "\(awaitingCount) awaiting first quote" : nil,
-                        marketHoldings.isEmpty ? "Manual valuations only" : nil
-                    ].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary)
+                        .font(.title3)
+                        .foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Price data needs attention")
+                            .font(.subheadline.weight(.semibold))
+                        Text([
+                            staleCount > 0 ? "\(staleCount) stale" : nil,
+                            failedCount > 0 ? "\(failedCount) refresh failed" : nil,
+                            awaitingCount > 0 ? "\(awaitingCount) awaiting first quote" : nil
+                        ].compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
-            }
 
-            if !failedHoldings.isEmpty && !refreshErrorsDismissed {
-                HStack(alignment: .top, spacing: 8) {
-                    DisclosureGroup(isExpanded: $showingRefreshErrors) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(failedHoldings) { holding in
-                                HStack(alignment: .top, spacing: 8) {
-                                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(refreshLocation(for: holding)).font(.subheadline.weight(.medium))
-                                        Text(holding.lastRefreshError ?? "Price refresh failed")
-                                            .font(.caption).foregroundStyle(.secondary)
-                                            .fixedSize(horizontal: false, vertical: true)
+                if !failedHoldings.isEmpty && !refreshErrorsDismissed {
+                    HStack(alignment: .top, spacing: 8) {
+                        DisclosureGroup(isExpanded: $showingRefreshErrors) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                ForEach(failedHoldings) { holding in
+                                    HStack(alignment: .top, spacing: 8) {
+                                        Image(systemName: "exclamationmark.circle.fill")
+                                            .foregroundStyle(.orange)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(refreshLocation(for: holding))
+                                                .font(.subheadline.weight(.medium))
+                                            Text(holding.lastRefreshError ?? "Price refresh failed")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
                                     }
                                 }
                             }
+                            .padding(.top, 8)
+                        } label: {
+                            Label("Stocks with refresh errors (\(failedHoldings.count))", systemImage: "list.bullet")
+                                .font(.caption.weight(.semibold))
                         }
-                        .padding(.top, 8)
-                    } label: {
-                        Label("Stocks with refresh errors (\(failedHoldings.count))", systemImage: "list.bullet")
-                            .font(.caption.weight(.semibold))
+                        .tint(.secondary)
+                        Button {
+                            refreshErrorsDismissed = true
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.body)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Dismiss refresh errors")
                     }
-                    .tint(.secondary)
-                    Button {
-                        refreshErrorsDismissed = true
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Dismiss refresh errors")
                 }
             }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .portfolioGlass(cornerRadius: 16)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .portfolioGlass(cornerRadius: 16)
             .onChange(of: failedHoldings.map { $0.lastRefreshAttemptAt }) { _, _ in
                 refreshErrorsDismissed = false
             }
