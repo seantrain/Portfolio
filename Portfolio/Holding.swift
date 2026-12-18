@@ -42,6 +42,15 @@ final class Holding {
         self.platformName = platformName
     }
 
+    var isManualValuation: Bool { manualValue != nil || (assetType == "Managed funds" && symbol.isEmpty) }
+    var freshnessReferenceDate: Date? { quoteTimestamp ?? quoteRetrievedAt }
+    var isQuoteStale: Bool {
+        guard let freshnessReferenceDate else { return false }
+        let threshold: TimeInterval = assetType == "Crypto" ? 2 * 60 * 60 :
+            (quoteSource?.contains("Daily NAV") == true ? 4 * 24 * 60 * 60 : 3 * 24 * 60 * 60)
+        return Date.now.timeIntervalSince(freshnessReferenceDate) > threshold
+    }
+
     var marketValue: Double { manualValue ?? units * currentPrice }
     var costBasis: Double { manualValue ?? units * averageBuyPrice }
     var profitLoss: Double { marketValue - costBasis }
