@@ -2036,33 +2036,78 @@ private struct BrokerageFolderView: View {
 
 private struct PriceFreshnessOverview: View {
     let holdings: [Holding]
+    @State private var showingRefreshErrors = false
+
     private var marketHoldings: [Holding] {
         holdings.filter {
             !$0.isManualValuation && $0.assetType != "Cash" && $0.assetType != "Other" &&
             ($0.assetType != "Managed funds" || !$0.symbol.isEmpty)
         }
     }
+    private var failedHoldings: [Holding] {
+        marketHoldings.filter { $0.lastRefreshError != nil }
+            .sorted { refreshLocation(for: $0).localizedCaseInsensitiveCompare(refreshLocation(for: $1)) == .orderedAscending }
+    }
     private var staleCount: Int { marketHoldings.filter(\.isQuoteStale).count }
-    private var failedCount: Int { marketHoldings.filter { $0.lastRefreshError != nil }.count }
+    private var failedCount: Int { failedHoldings.count }
     private var awaitingCount: Int { marketHoldings.filter { $0.freshnessReferenceDate == nil && $0.lastRefreshError == nil }.count }
     private var hasWarnings: Bool { staleCount > 0 || failedCount > 0 || awaitingCount > 0 }
 
+    private func refreshLocation(for holding: Holding) -> String {
+        let account: String
+        switch holding.accountType ?? "" {
+        case "Stocks GIA": account = "GIA"
+        case "Stocks ISA": account = "ISA"
+        case "Lifetime ISA": account = "LISA"
+        case "Crypto": account = "Crypto"
+        default: account = holding.accountType ?? "Portfolio"
+        }
+        let platform = holding.platformName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let location = if let platform, !platform.isEmpty { "\(account) (\(platform))" } else { account }
+        return "\(location) → \(holding.symbol.isEmpty ? holding.name : holding.symbol)"
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: hasWarnings ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .font(.title3).foregroundStyle(hasWarnings ? .orange : .green)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(hasWarnings ? "Price data needs attention" : "Price data looks current")
-                    .font(.subheadline.weight(.semibold))
-                Text([
-                    staleCount > 0 ? "\(staleCount) stale" : nil,
-                    failedCount > 0 ? "\(failedCount) refresh failed" : nil,
-                    awaitingCount > 0 ? "\(awaitingCount) awaiting first quote" : nil,
-                    marketHoldings.isEmpty ? "Manual valuations only" : nil
-                ].compactMap { $0 }.joined(separator: " · "))
-                .font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: hasWarnings ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .font(.title3).foregroundStyle(hasWarnings ? .orange : .green)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(hasWarnings ? "Price data needs attention" : "Price data looks current")
+                        .font(.subheadline.weight(.semibold))
+                    Text([
+                        staleCount > 0 ? "\(staleCount) stale" : nil,
+                        failedCount > 0 ? "\(failedCount) refresh failed" : nil,
+                        awaitingCount > 0 ? "\(awaitingCount) awaiting first quote" : nil,
+                        marketHoldings.isEmpty ? "Manual valuations only" : nil
+                    ].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+
+            if !failedHoldings.isEmpty {
+                DisclosureGroup(isExpanded: $showingRefreshErrors) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(failedHoldings) { holding in
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(refreshLocation(for: holding)).font(.subheadline.weight(.medium))
+                                    Text(holding.lastRefreshError ?? "Price refresh failed")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.top, 8)
+                } label: {
+                    Label("Stocks with refresh errors (\(failedHoldings.count))", systemImage: "list.bullet")
+                        .font(.caption.weight(.semibold))
+                }
+                .tint(.secondary)
+            }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
