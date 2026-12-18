@@ -724,12 +724,19 @@ struct ContentView: View {
         let service = MarketPriceService()
         for holding in eligible {
             do {
-                let quote = try await service.priceInGBP(for: holding.symbol)
-                holding.currentPrice = quote.gbp
-                holding.currency = "GBP"
-                holding.updatedAt = .now
-            } catch {
-                // Retain the last successfully retrieved price.
+                holding.lastRefreshAttemptAt = .now
+                do {
+                    let quote = try await service.priceInGBP(for: holding.symbol)
+                    holding.currentPrice = quote.gbp
+                    holding.currency = "GBP"
+                    holding.updatedAt = .now
+                    holding.quoteTimestamp = quote.quoteTimestamp
+                    holding.quoteRetrievedAt = .now
+                    holding.quoteSource = quote.sourceName + " · " + quote.marketStatus
+                    holding.lastRefreshError = nil
+                } catch {
+                    holding.lastRefreshError = error.localizedDescription
+                }
             }
         }
         recordSnapshot()
@@ -1240,7 +1247,7 @@ private struct PortfolioExportDocument: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 private struct PortfolioBackup: Codable {
-    struct HoldingRecord: Codable { var name:String;var symbol:String;var assetType:String;var units:Double;var averageBuyPrice:Double;var currentPrice:Double;var currency:String;var updatedAt:Date;var externalSource:String?;var externalID:String?;var accountType:String?;var platformName:String?;var manualValue:Double?;var isaAllowanceAllocated:Double?;var isaAllowanceTaxYear:Int?;init(_ x:Holding){name=x.name;symbol=x.symbol;assetType=x.assetType;units=x.units;averageBuyPrice=x.averageBuyPrice;currentPrice=x.currentPrice;currency=x.currency;updatedAt=x.updatedAt;externalSource=x.externalSource;externalID=x.externalID;accountType=x.accountType;platformName=x.platformName;manualValue=x.manualValue;isaAllowanceAllocated=x.isaAllowanceAllocated;isaAllowanceTaxYear=x.isaAllowanceTaxYear}}
+    struct HoldingRecord: Codable { var name:String;var symbol:String;var assetType:String;var units:Double;var averageBuyPrice:Double;var currentPrice:Double;var currency:String;var updatedAt:Date;var externalSource:String?;var externalID:String?;var accountType:String?;var platformName:String?;var manualValue:Double?;var isaAllowanceAllocated:Double?;var isaAllowanceTaxYear:Int?;var quoteTimestamp:Date?;var quoteRetrievedAt:Date?;var quoteSource:String?;var lastRefreshAttemptAt:Date?;var lastRefreshError:String?;init(_ x:Holding){name=x.name;symbol=x.symbol;assetType=x.assetType;units=x.units;averageBuyPrice=x.averageBuyPrice;currentPrice=x.currentPrice;currency=x.currency;updatedAt=x.updatedAt;externalSource=x.externalSource;externalID=x.externalID;accountType=x.accountType;platformName=x.platformName;manualValue=x.manualValue;isaAllowanceAllocated=x.isaAllowanceAllocated;isaAllowanceTaxYear=x.isaAllowanceTaxYear;quoteTimestamp=x.quoteTimestamp;quoteRetrievedAt=x.quoteRetrievedAt;quoteSource=x.quoteSource;lastRefreshAttemptAt=x.lastRefreshAttemptAt;lastRefreshError=x.lastRefreshError}}
     struct TransactionRecord: Codable {var holdingSymbol:String;var holdingName:String;var type:String;var date:Date;var units:Double;var unitPrice:Double;var fee:Double;var cashAmount:Double;var realisedProfitLoss:Double;var notes:String;var importSource:String?;var importID:String?;init(_ x:PortfolioTransaction){holdingSymbol=x.holdingSymbol;holdingName=x.holdingName;type=x.type;date=x.date;units=x.units;unitPrice=x.unitPrice;fee=x.fee;cashAmount=x.cashAmount;realisedProfitLoss=x.realisedProfitLoss;notes=x.notes;importSource=x.importSource;importID=x.importID}}
     struct SnapshotRecord: Codable {var capturedAt:Date;var totalValue:Double;var totalCostBasis:Double;var stocksValue:Double?;var stocksISAValue:Double?;var cashValue:Double?;var cryptoValue:Double?;var propertyValue:Double?;var pensionValue:Double?;init(_ x:PortfolioSnapshot){capturedAt=x.capturedAt;totalValue=x.totalValue;totalCostBasis=x.totalCostBasis;stocksValue=x.stocksValue;stocksISAValue=x.stocksISAValue;cashValue=x.cashValue;cryptoValue=x.cryptoValue;propertyValue=x.propertyValue;pensionValue=x.pensionValue}}
     struct CashRecord: Codable {var name:String;var balance:Double;var accountType:String;var interestRate:Double?;var maturityDate:Date?;var interestCalculation:String?;var interestPaymentDate:Date?;var monthlyDeposit:Double?;var openedDate:Date?;var numberOfDeposits:Int?;var isaAllowanceAllocated:Double?;var isaAllowanceTaxYear:Int?;var isPromotionalRate:Bool?;var promotionalRateExpiryDate:Date?;var promotionalRateReminderEnabled:Bool?;var isClosed:Bool?;var archivedTaxYear:Int?;var updatedAt:Date;init(_ x:CashAccount){name=x.name;balance=x.balance;accountType=x.accountType;interestRate=x.interestRate;maturityDate=x.maturityDate;interestCalculation=x.interestCalculation;interestPaymentDate=x.interestPaymentDate;monthlyDeposit=x.monthlyDeposit;openedDate=x.openedDate;numberOfDeposits=x.numberOfDeposits;isaAllowanceAllocated=x.isaAllowanceAllocated;isaAllowanceTaxYear=x.isaAllowanceTaxYear;isPromotionalRate=x.isPromotionalRate;promotionalRateExpiryDate=x.promotionalRateExpiryDate;promotionalRateReminderEnabled=x.promotionalRateReminderEnabled;isClosed=x.isClosed;archivedTaxYear=x.archivedTaxYear;updatedAt=x.updatedAt}}
@@ -1259,7 +1266,7 @@ private struct PortfolioBackup: Codable {
     static func restore(data:Data,into c:ModelContext)throws {
         let d=JSONDecoder();d.dateDecodingStrategy = .iso8601;let p=try d.decode(PortfolioBackup.self,from:data);guard p.version == 1 else {throw CocoaError(.fileReadCorruptFile)}
         for x in try c.fetch(FetchDescriptor<Holding>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<PortfolioTransaction>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<PortfolioSnapshot>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<CashAccount>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<PropertyAsset>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<AssetPayment>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<PensionBalance>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<PremiumBondPrize>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<DividendPayment>()){c.delete(x)};for x in try c.fetch(FetchDescriptor<CashInterestPayment>()){c.delete(x)}
-        for r in p.holdings {let x=Holding(name:r.name,symbol:r.symbol,assetType:r.assetType,units:r.units,averageBuyPrice:r.averageBuyPrice,currentPrice:r.currentPrice,currency:r.currency,externalSource:r.externalSource,externalID:r.externalID,accountType:r.accountType,platformName:r.platformName);x.updatedAt=r.updatedAt;x.manualValue=r.manualValue;x.isaAllowanceAllocated=r.isaAllowanceAllocated;x.isaAllowanceTaxYear=r.isaAllowanceTaxYear;c.insert(x)}
+        for r in p.holdings {let x=Holding(name:r.name,symbol:r.symbol,assetType:r.assetType,units:r.units,averageBuyPrice:r.averageBuyPrice,currentPrice:r.currentPrice,currency:r.currency,externalSource:r.externalSource,externalID:r.externalID,accountType:r.accountType,platformName:r.platformName);x.updatedAt=r.updatedAt;x.manualValue=r.manualValue;x.isaAllowanceAllocated=r.isaAllowanceAllocated;x.isaAllowanceTaxYear=r.isaAllowanceTaxYear;x.quoteTimestamp=r.quoteTimestamp;x.quoteRetrievedAt=r.quoteRetrievedAt;x.quoteSource=r.quoteSource;x.lastRefreshAttemptAt=r.lastRefreshAttemptAt;x.lastRefreshError=r.lastRefreshError;c.insert(x)}
         for r in p.transactions {c.insert(PortfolioTransaction(holdingSymbol:r.holdingSymbol,holdingName:r.holdingName,type:r.type,date:r.date,units:r.units,unitPrice:r.unitPrice,fee:r.fee,cashAmount:r.cashAmount,realisedProfitLoss:r.realisedProfitLoss,notes:r.notes,importSource:r.importSource,importID:r.importID))}
         for r in p.snapshots {c.insert(PortfolioSnapshot(capturedAt:r.capturedAt,totalValue:r.totalValue,totalCostBasis:r.totalCostBasis,stocksValue:r.stocksValue,stocksISAValue:r.stocksISAValue,cashValue:r.cashValue,cryptoValue:r.cryptoValue,propertyValue:r.propertyValue,pensionValue:r.pensionValue))}
         for r in p.cashAccounts {let x=CashAccount(name:r.name,balance:r.balance,accountType:r.accountType,interestRate:r.interestRate,maturityDate:r.maturityDate);x.interestCalculation=r.interestCalculation;x.interestPaymentDate=r.interestPaymentDate;x.monthlyDeposit=r.monthlyDeposit;x.openedDate=r.openedDate;x.numberOfDeposits=r.numberOfDeposits;x.isaAllowanceAllocated=r.isaAllowanceAllocated;x.isaAllowanceTaxYear=r.isaAllowanceTaxYear;x.isPromotionalRate=r.isPromotionalRate ?? false;x.promotionalRateExpiryDate=r.promotionalRateExpiryDate;x.promotionalRateReminderEnabled=r.promotionalRateReminderEnabled ?? false;x.isClosed=r.isClosed ?? false;x.archivedTaxYear=r.archivedTaxYear;x.updatedAt=r.updatedAt;c.insert(x)}
@@ -2023,6 +2030,61 @@ private struct BrokerageFolderView: View {
     }
 }
 
+
+private struct HoldingFreshnessLabel: View {
+    let holding: Holding
+    private var isManual: Bool { holding.manualValue != nil || (holding.assetType == "Managed funds" && holding.symbol.isEmpty) }
+    private var referenceDate: Date? { holding.quoteTimestamp ?? holding.quoteRetrievedAt }
+    private var staleAfter: TimeInterval {
+        if holding.assetType == "Crypto" { return 2 * 60 * 60 }
+        if holding.quoteSource?.contains("Daily NAV") == true { return 4 * 24 * 60 * 60 }
+        return 3 * 24 * 60 * 60
+    }
+    private var isStale: Bool {
+        guard let referenceDate else { return holding.lastRefreshError != nil }
+        return Date.now.timeIntervalSince(referenceDate) > staleAfter
+    }
+    private var statusText: String {
+        if isManual { return "Manual valuation" }
+        if holding.lastRefreshError != nil && referenceDate == nil { return "Price unavailable" }
+        if isStale { return "Stale price" }
+        guard let referenceDate else { return "Awaiting first quote" }
+        return "Updated " + referenceDate.formatted(.relative(presentation: .named))
+    }
+    private var statusColor: Color {
+        if isManual { return .secondary }
+        if isStale || (holding.lastRefreshError != nil && referenceDate == nil) { return .orange }
+        return .secondary
+    }
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: isManual ? "pencil.circle" : (isStale ? "exclamationmark.circle.fill" : "clock"))
+            Text(statusText)
+            if holding.lastRefreshError != nil && referenceDate != nil { Text("· refresh failed") }
+        }
+        .font(.caption2).foregroundStyle(statusColor).lineLimit(1)
+        .accessibilityLabel(statusText + (holding.lastRefreshError == nil ? "" : ". Last refresh failed."))
+    }
+}
+
+private struct HoldingQuoteDetails: View {
+    let holding: Holding
+    var body: some View {
+        LabeledContent("Price source", value: holding.quoteSource ?? (holding.manualValue != nil ? "Manual valuation" : "Not yet refreshed"))
+        if let timestamp = holding.quoteTimestamp {
+            LabeledContent("Quote timestamp", value: timestamp.formatted(date: .abbreviated, time: .shortened))
+        } else if let retrieved = holding.quoteRetrievedAt {
+            LabeledContent("Retrieved", value: retrieved.formatted(date: .abbreviated, time: .shortened))
+        }
+        if let attempted = holding.lastRefreshAttemptAt {
+            LabeledContent("Last refresh attempt", value: attempted.formatted(date: .abbreviated, time: .shortened))
+        }
+        if let error = holding.lastRefreshError {
+            LabeledContent("Refresh status") { Text(error).foregroundStyle(.orange).multilineTextAlignment(.trailing) }
+        }
+    }
+}
+
 private struct HoldingRow: View {
     let holding: Holding
     var body: some View {
@@ -2033,6 +2095,7 @@ private struct HoldingRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(holding.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                 Text(holding.assetType == "Managed funds" ? "Managed fund" : "\(holding.symbol) · \(holding.assetType)").font(.caption).foregroundStyle(.secondary)
+                HoldingFreshnessLabel(holding: holding)
                 if holding.units > 0 { PrivacyText(value: "\(holding.units.formatted()) units").font(.caption2).foregroundStyle(.tertiary) }
             }
             Spacer()
@@ -2099,6 +2162,7 @@ private struct HoldingDetailView: View {
                 if holding.assetType != "Managed funds" || holding.units > 0 {
                     LabeledContent("Average buy price") { PrivacyText(value: holding.averageBuyPrice.formatted(.currency(code: "GBP"))) }
                     LabeledContent("Current price") { PrivacyText(value: holding.currentPrice.formatted(.currency(code: "GBP"))) }
+                HoldingQuoteDetails(holding: holding)
                 }
                 LabeledContent("Cost basis") { PrivacyText(value: holding.costBasis.formatted(.currency(code: "GBP"))) }
                 LabeledContent("Account", value: holding.assetType == "Crypto" ? "Crypto" : (holding.accountType ?? "Stocks GIA"))
