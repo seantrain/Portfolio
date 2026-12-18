@@ -11,6 +11,11 @@ final class Holding {
     var currentPrice: Double
     var currency: String
     var updatedAt: Date
+    var quoteTimestamp: Date? = nil
+    var quoteRetrievedAt: Date? = nil
+    var quoteSource: String? = nil
+    var lastRefreshAttemptAt: Date? = nil
+    var lastRefreshError: String? = nil
     var externalSource: String? = nil
     var externalID: String? = nil
     var accountType: String? = nil
