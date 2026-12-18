@@ -43,15 +43,24 @@ private enum PortfolioDesign {
 }
 
 private struct PortfolioAtmosphere: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         ZStack {
-            PortfolioDesign.background
+            colorScheme == .light ? Color(uiColor: .systemBackground) : PortfolioDesign.background
             RadialGradient(
-                colors: [Color(red: 0.06, green: 0.34, blue: 0.20).opacity(0.34), .clear],
+                colors: [
+                    Color(red: 0.06, green: 0.34, blue: 0.20).opacity(colorScheme == .light ? 0.08 : 0.34),
+                    .clear
+                ],
                 center: .topLeading, startRadius: 20, endRadius: 520
             )
             RadialGradient(
-                colors: [PortfolioDesign.gold.opacity(0.10), .clear],
+                colors: [
+                    (colorScheme == .light ? Color(red: 0.62, green: 0.40, blue: 0.12) : PortfolioDesign.gold)
+                        .opacity(colorScheme == .light ? 0.06 : 0.10),
+                    .clear
+                ],
                 center: .bottomTrailing, startRadius: 10, endRadius: 430
             )
         }
@@ -733,7 +742,6 @@ struct ContentView: View {
             tabContent(for: selectedTab)
                 .environment(\.portfolioSectionAccent, selectedTab.accentColor)
                 .tint(selectedTab.accentColor)
-                .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     VStack(spacing: 0) {
                         bottomNavigationBar
@@ -759,6 +767,7 @@ struct ContentView: View {
                 PortfolioLockView(onUnlock: authenticate).transition(.opacity).zIndex(10)
             }
         }
+        .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
         .onAppear {
             if alwaysStartInPrivacyMode { isNumbersHidden = true }
             if appLockEnabled && isLocked { authenticate() }
@@ -1048,6 +1057,10 @@ private struct PortfolioLockView: View {
 
 private struct OverviewTabView: View {
     @Environment(\.portfolioSectionAccent) private var sectionAccent
+    @Environment(\.colorScheme) private var colorScheme
+    private var goldAccent: Color {
+        colorScheme == .light ? Color(red: 0.62, green: 0.40, blue: 0.12) : PortfolioDesign.gold
+    }
     let holdings: [Holding]
     let cashAccounts: [CashAccount]
     let properties: [PropertyAsset]
@@ -1130,13 +1143,13 @@ private struct OverviewTabView: View {
             VStack(alignment: .leading, spacing: 15) {
                 HStack {
                     Label("PRIVATE WEALTH", systemImage: "crown").font(.caption.weight(.bold)).tracking(1.5)
-                        .foregroundStyle(PortfolioDesign.gold)
+                        .foregroundStyle(goldAccent)
                     Spacer()
                     if isNumbersHidden {
                         Image(systemName: "eye.slash.fill").font(.caption).foregroundStyle(.secondary)
                             .accessibilityLabel("Privacy mode enabled")
                     }
-                    Image(systemName: "sparkle").font(.caption).foregroundStyle(PortfolioDesign.gold.opacity(0.8))
+                    Image(systemName: "sparkle").font(.caption).foregroundStyle(goldAccent.opacity(0.8))
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     Text("TOTAL NET WORTH").font(.caption2.weight(.bold)).tracking(1.4).foregroundStyle(.secondary)
@@ -1145,12 +1158,12 @@ private struct OverviewTabView: View {
                     } label: {
                         PrivacyText(value: totalValue.formatted(.currency(code: "GBP")))
                             .font(.system(size: 42, weight: .bold, design: .rounded))
-                            .foregroundStyle(PortfolioDesign.gold).minimumScaleFactor(0.58).lineLimit(1)
+                            .foregroundStyle(goldAccent).minimumScaleFactor(0.58).lineLimit(1)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Total net worth. Tap to hide portfolio values.")
                 }
-                Rectangle().fill(PortfolioDesign.gold.opacity(0.22)).frame(height: 1)
+                Rectangle().fill(goldAccent.opacity(0.22)).frame(height: 1)
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("24-HOUR PERFORMANCE").font(.caption2.weight(.bold)).tracking(1).foregroundStyle(.secondary)
@@ -1161,8 +1174,8 @@ private struct OverviewTabView: View {
                     }
                     Spacer()
                     Image(systemName: "arrow.up.right").font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(PortfolioDesign.gold).padding(10)
-                        .background(PortfolioDesign.gold.opacity(0.10), in: Circle())
+                        .foregroundStyle(goldAccent).padding(10)
+                        .background(goldAccent.opacity(0.10), in: Circle())
                 }
                 Text("Your complete portfolio across investments, savings, property and pension.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -1178,11 +1191,11 @@ private struct OverviewTabView: View {
                         Spacer()
                         Image(systemName: "arrow.up.right").font(.caption.weight(.bold))
                     }
-                    .foregroundStyle(PortfolioDesign.gold)
+                    .foregroundStyle(goldAccent)
                     .padding(13)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(PortfolioDesign.gold.opacity(0.09), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(PortfolioDesign.gold.opacity(0.22), lineWidth: 1))
+                    .background(goldAccent.opacity(0.09), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(goldAccent.opacity(0.22), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens the Financial Independence dashboard and scenario simulator")
@@ -1192,9 +1205,9 @@ private struct OverviewTabView: View {
             .portfolioGlass(cornerRadius: 25)
             .overlay {
                 RoundedRectangle(cornerRadius: 25, style: .continuous)
-                    .stroke(PortfolioDesign.gold.opacity(0.28), lineWidth: 1)
+                    .stroke(goldAccent.opacity(0.28), lineWidth: 1)
             }
-            .shadow(color: PortfolioDesign.gold.opacity(0.10), radius: 24, y: 9)
+            .shadow(color: goldAccent.opacity(0.10), radius: 24, y: 9)
         case "liquidAssets":
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -1263,7 +1276,7 @@ private struct OverviewTabView: View {
         case "ISAs": return Color(red: 0.12, green: 0.94, blue: 0.48)
         case "Cash": return Color(red: 0.12, green: 0.94, blue: 0.48)
         case "Crypto": return Color(red: 0.95, green: 0.62, blue: 0.28)
-        case "Property & valuables": return PortfolioDesign.gold
+        case "Property & valuables": return goldAccent
         default: return Color(red: 0.68, green: 0.58, blue: 0.92)
         }
     }
