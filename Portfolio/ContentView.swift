@@ -316,7 +316,7 @@ private struct PortfolioBenchmarkService {
     static func history(for benchmark: PortfolioBenchmark, from start: Date, to end: Date) async throws -> [PortfolioHistoryPoint] {
         let interval = end.timeIntervalSince(start)
         let intervalName = interval <= 2 * 24 * 60 * 60 ? "5m" : (interval <= 8 * 24 * 60 * 60 ? "30m" : "1d")
-        var components = URLComponents(string: "https://query1.finance.yahoo.com/v8/finance/chart/\\(benchmark.symbol)")
+        var components = URLComponents(string: "https://query1.finance.yahoo.com/v8/finance/chart/\(benchmark.symbol)")
         components?.queryItems = [
             URLQueryItem(name: "period1", value: String(Int(start.timeIntervalSince1970))),
             URLQueryItem(name: "period2", value: String(Int(end.timeIntervalSince1970))),
@@ -359,8 +359,8 @@ private struct PortfolioBenchmarkSeries: Identifiable {
 }
 
 private struct PortfolioHistoryChart: View {
-    @Environment(\\.portfolioNumbersHidden) private var numbersHidden
-    @Environment(\\.portfolioSectionAccent) private var sectionAccent
+    @Environment(\.portfolioNumbersHidden) private var numbersHidden
+    @Environment(\.portfolioSectionAccent) private var sectionAccent
     let title: String
     let points: [PortfolioHistoryPoint]
     var benchmarksEnabled: Bool = false
@@ -386,13 +386,13 @@ private struct PortfolioHistoryChart: View {
         return visiblePoints.min { abs($0.date.timeIntervalSince(selectedDate)) < abs($1.date.timeIntervalSince(selectedDate)) }
     }
     private var yDomain: ClosedRange<Double> {
-        let values = visiblePoints.map(\\.value) + visibleBenchmarks.flatMap { $0.points.map(\\.value) }
+        let values = visiblePoints.map(\.value) + visibleBenchmarks.flatMap { $0.points.map(\.value) }
         guard let minimum = values.min(), let maximum = values.max() else { return 0...1 }
         let padding = max(max((maximum - minimum) * 0.12, abs(maximum) * 0.001), 1)
         return (minimum - padding)...(maximum + padding)
     }
     private var benchmarkRequestKey: String {
-        selectedRange.rawValue + "|" + enabledBenchmarks.map(\\.rawValue).sorted().joined(separator: ",")
+        selectedRange.rawValue + "|" + enabledBenchmarks.map(\.rawValue).sorted().joined(separator: ",")
     }
 
     var body: some View {
@@ -462,7 +462,7 @@ private struct PortfolioHistoryChart: View {
                         LineMark(x: .value("Date", point.date), y: .value("Value", point.value), series: .value("Series", "Portfolio"))
                             .foregroundStyle(sectionAccent).lineStyle(StrokeStyle(lineWidth: 2.5))
                     }
-                    ForEach(visibleBenchmarks, id: \\.benchmark) { series in
+                    ForEach(visibleBenchmarks) { series in
                         ForEach(series.points) { point in
                             LineMark(x: .value("Date", point.date), y: .value("Value", point.value), series: .value("Series", series.benchmark.rawValue))
                                 .foregroundStyle(series.benchmark.color)
