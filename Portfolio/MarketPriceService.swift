@@ -126,9 +126,18 @@ struct MarketPriceService {
         // confused between an uppercase "I" and lowercase "l"). Yahoo Finance
         // uses VUAG.L for this listing.
         let normalizedSymbol = cleaned.uppercased()
-        let yahooSymbol = ["VUAGI_EQ", "VUAGL_EQ"].contains(normalizedSymbol)
-            ? "VUAG.L"
-            : cleaned
+        let yahooSymbol: String
+        switch normalizedSymbol {
+        case "VUAGI_EQ", "VUAGL_EQ":
+            yahooSymbol = "VUAG.L"
+        // Trading 212 exports Scottish Mortgage as SMTl.EQ. The lowercase
+        // trailing "l" is ambiguous with uppercase "I" after normalization.
+        // Both normalized variants are mapped to Yahoo's London ticker.
+        case "SMTI.EQ", "SMTL.EQ", "SMTI_EQ", "SMTL_EQ":
+            yahooSymbol = "SMT.L"
+        default:
+            yahooSymbol = cleaned
+        }
         let quote: (price: Double, currency: String, timestamp: Date, marketStatus: String)
         do {
             // Always prefer the explicit ticker. A company-name lookup is only
